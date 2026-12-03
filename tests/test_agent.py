@@ -182,14 +182,14 @@ def test_time_limit(telemetry):
 def test_mistakes_in_tool_arguments_do_not_crash(telemetry):
     model = ScriptedLlm(
         steps=[
-            ("get_logs", {"service": "payments!"}),
+            ("get_logs", {"service": "some-other-service"}),
             ("get_metric", {"service": "transactions", "metric": "vibes"}),
             submit(),
         ]
     )
     result = run_agent(telemetry, model)
     assert result.status == "ok"
-    assert "not a valid service name" in model.requests[-1]
+    assert "service must be one of" in model.requests[-1]
     assert "metric must be one of" in model.requests[-1]
 
 
@@ -258,3 +258,17 @@ def test_alert_that_gives_away_the_lab_is_refused(telemetry):
     with pytest.raises(ValueError, match="gives away"):
         run_agent(telemetry, model, alert)
     assert model.requests == []
+
+
+def test_agent_cannot_read_other_services_in_the_project(tmp_path):
+    telemetry = write_data(tmp_path, [log_line(1, "fine")])
+    (tmp_path / "payroll.log").write_text(log_line(1, "salary of someone else") + "\n")
+    steps = [
+        ("get_logs", {"service": "payroll"}),
+        ("get_deploys", {"service": "payroll"}),
+        ("get_metric", {"service": "payroll", "metric": "request_count"}),
+        submit(),
+    ]
+    model = ScriptedLlm(steps=steps)
+    run_agent(telemetry, model)
+    assert "salary" not in model.requests[-1]

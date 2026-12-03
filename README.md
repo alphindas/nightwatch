@@ -5,13 +5,26 @@ slow, costs jump, answers start hallucinating), a team of AI agents investigates
 root cause with evidence, proposes a safe fix that a human approves, and writes the
 incident report.
 
-> Status: **Week 1, foundation, in progress.** No results yet. This README will only ever
-> report numbers measured on the chaos-lab scenarios in `chaos/`.
+> Status: **Phase 1 code is written and runs locally.** NightWatch has not yet been run with
+> a real language model or on Google Cloud, so there are no results yet. This README will
+> only ever report numbers measured on the chaos-lab scenarios in `chaos/`.
 
 ## What's different
 Commercial AI SRE tools focus on normal server failures. NightWatch also understands
 **AI-specific failures**: model provider outages, token-cost spikes, hallucination spikes
 after a prompt change, and drops in retrieval quality.
+
+## Try it locally (free: uses a fake model)
+```bash
+uv venv .venv && source .venv/bin/activate
+uv pip install -e ".[dev,groq,transactions,supportloop]"
+pytest                      # about 3 minutes: it starts the real services
+python -m evals.runner      # ten failures, investigated and scored
+```
+The fake model is a few fixed rules. Its scores test the machinery and are **not results**.
+
+More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README.md),
+[telemetry](docs/telemetry.md), [language model setting](docs/llm.md).
 
 ## Layout
 | Folder | What's in it |
@@ -40,4 +53,10 @@ _Not measured yet._
   project.
 - In `gcp` mode, Cloud Run's own request counts include health checks and the few calls that
   flip failure switches. The calls' log lines are hidden; the numbers cannot be separated.
-- The chaos failures are simpler and cleaner than real production failures.
+- The chaos failures are simpler and cleaner than real production failures. Each breaks one
+  thing, the traffic is small and the healthy period is moved into the past by the runner.
+- Ten scenarios is a small set, and they were written by the same author as the agent.
+- No real language model has run yet. Whether one accepts the tool definitions is untested.
+- The agent does not yet say "not sure" below a confidence level, check that cited evidence
+  supports its claim, or defend against instructions planted in logs beyond labelling log text
+  as untrusted.

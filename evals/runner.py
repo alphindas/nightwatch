@@ -15,7 +15,7 @@ from pathlib import Path
 from chaos.runner import check_run, run_scenario
 from chaos.scenario import Scenario, load_scenarios
 from nightwatch.agents.fake_llm import FakeLlm
-from nightwatch.agents.llm import PRICES, cost_usd, load_llm_settings, make_model
+from nightwatch.agents.llm import cost_usd, load_llm_settings, make_model
 from nightwatch.agents.report import Alert, render
 from nightwatch.agents.single_agent import Limits, investigate
 from nightwatch.common.telemetry import LocalTelemetry
@@ -87,11 +87,11 @@ async def run_evals(scenarios: list, model, provider: str, folder: Path) -> dict
 
 def confirm_spending(model_name: str, scenarios: int) -> bool:
     limits = Limits()
-    prices = PRICES.get(model_name)
+    # Every token priced as output, the dearer kind, at today's price.
+    worst = cost_usd(model_name, 0, scenarios * limits.total_tokens)
     print(f"This calls the REAL model {model_name} for {scenarios} scenario(s).")
     print(f"Each is capped at {limits.llm_calls} calls and {limits.total_tokens:,} tokens.")
-    if prices:
-        worst = scenarios * limits.total_tokens * max(prices) / 1_000_000
+    if worst is not None:
         print(f"Worst case, if every cap is hit with the dearest tokens: about ${worst:.2f}.")
     else:
         print("The price of this model is not known here, so no estimate is possible.")

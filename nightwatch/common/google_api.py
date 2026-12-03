@@ -68,8 +68,10 @@ async def call_mcp_tool(url: str, tool: str, arguments: dict, project: str, tran
             raise
 
 
-async def get_json(url: str, project: str) -> dict:
-    async with httpx2.AsyncClient(headers=auth_headers(project), timeout=TIMEOUT_SECONDS) as http:
+async def get_json(url: str, project: str, transport=None) -> dict:
+    async with httpx2.AsyncClient(
+        headers=auth_headers(project), timeout=TIMEOUT_SECONDS, transport=transport
+    ) as http:
         response = await http.get(url)
         response.raise_for_status()
         return response.json()

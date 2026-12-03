@@ -20,7 +20,7 @@ and costs money.
 | `get_deploys` | recent revisions and what each one changed |
 | `submit_report` | hand in the report; checked by code |
 
-It cannot change anything. A suggested fix is text for a person to decide on.
+It can read only `transactions` and `supportloop`. It cannot change anything. A suggested fix is text for a person to decide on.
 
 ## Enforced by code, not by the prompt
 - Tools read only through `Telemetry`, which hides the chaos lab. A test captures everything

@@ -104,7 +104,6 @@ async def investigate(
         tools=toolbox.tools(),
         before_model_callback=before_model,
         after_model_callback=after_model,
-        generate_content_config=types.GenerateContentConfig(temperature=0),
     )
     runner = InMemoryRunner(agent=agent, app_name="nightwatch")
     session = await runner.session_service.create_session(app_name="nightwatch", user_id="oncall")

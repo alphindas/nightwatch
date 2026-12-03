@@ -55,10 +55,13 @@ class Toolbox:
         minutes = max(1, min(minutes_back, MAX_MINUTES))
         return self.alert.time - timedelta(minutes=minutes), self.alert.time
 
-    async def _read(self, reader) -> dict:
+    async def _read(self, service: str, reader) -> dict:
         self.tool_calls += 1
         if self.tool_calls > self.max_tool_calls:
             return {"error": "No more reading allowed. Call submit_report now."}
+        # Only the watched services, even though the project may run others.
+        if service not in SERVICES:
+            return {"error": f"service must be one of {list(SERVICES)}"}
         try:
             return {"note": UNTRUSTED, "results": await reader()}
         except ValueError as problem:  # e.g. a service or metric that does not exist
@@ -103,7 +106,7 @@ class Toolbox:
                 lines.append({"id": self._cite("L", summary), **shown})
             return lines
 
-        return await self._read(read)
+        return await self._read(service, read)
 
     async def get_metric(self, service: str, metric: str, minutes_back: int = 30) -> dict:
         """Read one number per minute for a service. Minutes without data are left out.
@@ -122,7 +125,7 @@ class Toolbox:
             summary = f"{service} {metric} per minute: {shown}"
             return {"id": self._cite("M", summary), "metric": metric, "points": shown}
 
-        return await self._read(read)
+        return await self._read(service, read)
 
     async def get_deploys(self, service: str) -> dict:
         """List a service's latest deploys, newest first, with what each one changed.
@@ -155,7 +158,7 @@ class Toolbox:
                 shown.append({"id": self._cite("D", summary), **item})
             return shown
 
-        return await self._read(read)
+        return await self._read(service, read)
 
     def submit_report(
         self,
