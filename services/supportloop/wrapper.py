@@ -86,7 +86,11 @@ async def look_up_account(customer_id, transfer_id, config: Config, fields: dict
     try:
         facts = await asyncio.wait_for(
             transactions_client.account_facts(
-                config.transactions_url, customer_id, transfer_id, transport
+                config.transactions_url,
+                customer_id,
+                transfer_id,
+                config.transactions_auth,
+                transport,
             ),
             timeout=config.transactions_timeout_ms / 1000,
         )

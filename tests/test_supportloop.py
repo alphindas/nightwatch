@@ -6,8 +6,9 @@ from pathlib import Path
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from google.auth.exceptions import DefaultCredentialsError
 
-from services.supportloop import standin
+from services.supportloop import standin, transactions_client
 from services.supportloop.main import create_app
 from services.supportloop.wrapper import cost_usd
 from tests.log_collector import Collector
@@ -25,6 +26,7 @@ SETTINGS = [
     "SEARCH_INDEX",
     "TRANSACTIONS_URL",
     "TRANSACTIONS_TIMEOUT_MS",
+    "TRANSACTIONS_AUTH",
     "ADMIN_TOKEN",
 ]
 
@@ -292,3 +294,76 @@ def test_both_services_log_in_the_same_format():
     transactions = (ROOT / "services/transactions/json_logging.py").read_text()
     supportloop = (ROOT / "services/supportloop/json_logging.py").read_text()
     assert supportloop == transactions.replace('("transactions", ', '("supportloop", ')
+
+
+# ---------- calling the private transactions service ----------
+
+PRIVATE_URL = "https://transactions-abc-uc.a.run.app"
+SIGNED = {"TRANSACTIONS_URL": PRIVATE_URL + "/", "TRANSACTIONS_AUTH": "id_token"}
+
+
+def recording_app(make_app, monkeypatch, status=200, token_error=None, **env):
+    """SupportLoop with a fake Google token source and a fake transactions service."""
+    audiences, calls = [], []
+
+    def fake_token(request, audience):
+        audiences.append(audience)
+        if token_error:
+            raise token_error
+        return "signed-id-token"
+
+    def transactions(request):
+        calls.append(request)
+        body = {"id": "TRF-1001", "amount": 1, "currency": "INR", "status": "ok", "note": "n"}
+        return httpx2.Response(status, json=body)
+
+    monkeypatch.setattr(transactions_client.id_token, "fetch_id_token", fake_token)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    client = TestClient(create_app(transactions_transport=httpx2.MockTransport(transactions)))
+    _, logs = make_app()  # attaches the log collector
+    response = chat(client, "Where is my transfer?", transfer_id="TRF-1001")
+    return response, calls, audiences, logs
+
+
+def test_local_mode_sends_no_token(make_app, monkeypatch):
+    response, calls, audiences, _ = recording_app(make_app, monkeypatch)
+    assert response.status_code == 200
+    assert audiences == []
+    assert "authorization" not in calls[0].headers
+
+
+def test_private_service_gets_a_token_made_for_it(make_app, monkeypatch):
+    response, calls, audiences, logs = recording_app(make_app, monkeypatch, **SIGNED)
+    assert response.status_code == 200
+    assert audiences == [PRIVATE_URL]  # the service's own address, no path
+    assert calls[0].headers["authorization"] == "Bearer signed-id-token"
+    assert str(calls[0].url) == f"{PRIVATE_URL}/transfers/TRF-1001"
+    assert not [line for line in logs.lines if "signed-id-token" in line]
+
+
+def test_no_token_available(make_app, monkeypatch):
+    response, calls, _, logs = recording_app(
+        make_app, monkeypatch, token_error=DefaultCredentialsError("no metadata"), **SIGNED
+    )
+    assert response.status_code == 502
+    assert calls == []  # never call without proof of who we are
+    assert logs.entries("transactions request failed")[0]["error_type"] == "AuthError"
+
+
+def test_missing_invoker_role_shows_as_403(make_app, monkeypatch):
+    response, _, _, logs = recording_app(make_app, monkeypatch, status=403, **SIGNED)
+    assert response.status_code == 502
+    assert logs.entries("transactions request failed")[0]["upstream_status"] == 403
+
+
+@pytest.mark.parametrize(
+    "env, message",
+    [
+        ({"TRANSACTIONS_AUTH": "password"}, "none or id_token"),
+        ({"TRANSACTIONS_AUTH": "id_token", "TRANSACTIONS_URL": "http://x"}, "https"),
+    ],
+)
+def test_unsafe_auth_settings_stop_the_service_starting(make_app, env, message):
+    with pytest.raises(ValueError, match=message):
+        make_app(**env)

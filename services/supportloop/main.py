@@ -49,6 +49,7 @@ def create_app(transactions_transport=None) -> FastAPI:
         "search_index": config.search_index,
         "transactions_url": config.transactions_url,
         "transactions_timeout_ms": config.transactions_timeout_ms,
+        "transactions_auth": config.transactions_auth,
     }
     log.info("service started", extra={"fields": {**who, **settings}})
 

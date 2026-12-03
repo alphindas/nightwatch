@@ -43,8 +43,9 @@ _Not measured yet._
 ## Known limitations
 - `transactions` is a demo service: made-up banking data, a simulated "database" and no login.
 - `supportloop` takes the customer id from the request; a real bank would take it from the
-  login. It also calls `transactions` without a Google identity token, so it cannot yet call a
-  private Cloud Run service.
+  login.
+- `supportloop`'s signed calls to the private `transactions` service are tested with a stand-in
+  for Google's token. They have not run on Cloud Run.
 - Runtime chaos switches change one instance only, so the service must run with at most one
   instance during chaos tests.
 - `supportloop` is currently a stand-in, not the real SupportLoop: word-matching search,

@@ -18,8 +18,10 @@ dependencies = [
 transactions = ["fastapi==0.165.0", "pydantic==2.14.4", "uvicorn==0.55.0"]
 supportloop = [
     "fastapi==0.165.0",
+    "google-auth==2.63.2",
     "httpx2==2.17.0",
     "pydantic==2.14.4",
+    "requests==2.34.2",
     "uvicorn==0.55.0",
 ]
 # Only for LLM_PROVIDER=groq. Never 1.82.7 or 1.82.8 (compromised releases).

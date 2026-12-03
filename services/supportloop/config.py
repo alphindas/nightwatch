@@ -17,6 +17,9 @@ class Config:
     search_index: str
     transactions_url: str  # where the transactions service is
     transactions_timeout_ms: int  # a call to it taking longer than this is given up
+    # "none" (local) or "id_token": on Cloud Run transactions is private, so each call
+    # carries a Google ID token for supportloop's own service account.
+    transactions_auth: str
     # Password for the admin switch endpoint. Empty means the endpoint is switched off.
     admin_token: str
 
@@ -29,7 +32,7 @@ def read_number(name: str, default: int, lowest: int) -> int:
 
 
 def load_config() -> Config:
-    return Config(
+    config = Config(
         service=os.getenv("K_SERVICE", "supportloop"),
         revision=os.getenv("K_REVISION", "local"),
         llm_model=os.getenv("LLM_MODEL", "standin-small"),
@@ -39,5 +42,14 @@ def load_config() -> Config:
         search_index=os.getenv("SEARCH_INDEX", "support-v3"),
         transactions_url=os.getenv("TRANSACTIONS_URL", "http://localhost:8080"),
         transactions_timeout_ms=read_number("TRANSACTIONS_TIMEOUT_MS", 3000, lowest=1),
+        transactions_auth=os.getenv("TRANSACTIONS_AUTH", "none"),
         admin_token=os.getenv("ADMIN_TOKEN", ""),
     )
+    if config.transactions_auth not in ("none", "id_token"):
+        raise ValueError("TRANSACTIONS_AUTH must be none or id_token")
+    # A token sent over plain http could be read by anyone on the way.
+    if config.transactions_auth == "id_token" and not config.transactions_url.startswith(
+        "https://"
+    ):
+        raise ValueError("TRANSACTIONS_AUTH=id_token needs an https TRANSACTIONS_URL")
+    return config

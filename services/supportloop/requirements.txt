@@ -1,6 +1,8 @@
 # Used by the Dockerfile. Keep in step with the "supportloop" list in pyproject.toml
 # (a test checks this).
 fastapi==0.165.0
+google-auth==2.63.2
 httpx2==2.17.0
 pydantic==2.14.4
+requests==2.34.2
 uvicorn==0.55.0

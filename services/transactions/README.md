@@ -57,6 +57,10 @@ Failures only show when lookups arrive.
 | Runtime service account | `transactions-runtime` |
 | Secret that holds `ADMIN_TOKEN` | `transactions-admin-token` |
 
+The service is **private**: deploy it with `--no-allow-unauthenticated`. Callers need
+`roles/run.invoker` on it and a Google ID token (see the
+[supportloop README](../supportloop/README.md)).
+
 Run it with at most one instance, because a switch only changes the instance that receives
 it.
 

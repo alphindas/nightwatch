@@ -26,6 +26,20 @@ curl -X POST localhost:8081/chat -H 'Content-Type: application/json' \
   -d '{"question":"Why was I charged twice?","customer_id":"cust-002"}'
 ```
 
+## Calling the private transactions service
+On Cloud Run `transactions` only accepts signed calls. Locally there is nothing to do.
+
+| Setting | Local | Cloud Run |
+|---|---|---|
+| `TRANSACTIONS_URL` | `http://localhost:8080` | the `https://...run.app` address of `transactions` |
+| `TRANSACTIONS_AUTH` | `none` (default) | `id_token` |
+
+With `id_token`, each call carries a Google ID token for supportloop's own service account,
+fetched inside Cloud Run, with the `transactions` address as its audience. That account needs
+`roles/run.invoker` on the `transactions` service. If the token cannot be fetched the log
+says `transactions request failed` with `error_type` `AuthError`; if the role is missing it
+shows `upstream_status` 403.
+
 ## AI metrics in the logs
 | Log message | Fields |
 |---|---|

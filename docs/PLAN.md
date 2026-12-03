@@ -50,8 +50,9 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
 **Alphin deploys** (Claude explains each command)
 - Run `infra/01_setup_project.sh` (project, budget alert, APIs, read-only service account).
 - Build the `transactions` image, push it to Artifact Registry, deploy it to Cloud Run as
-  service `transactions`, with runtime service account `transactions-runtime` and
-  `ADMIN_TOKEN` from the secret `transactions-admin-token`.
+  service `transactions`, **private** (`--no-allow-unauthenticated`), with runtime service
+  account `transactions-runtime` and `ADMIN_TOKEN` from the secret
+  `transactions-admin-token`.
 - Create a log-based metric + an alert policy that sends to a Pub/Sub topic.
 
 **CHECKPOINT 1:** you trigger a chaos switch on Cloud Run and see the alert land in
@@ -77,6 +78,8 @@ Pub/Sub; the single agent has a local scoreboard.
 
 **Alphin deploys**
 - Deploy SupportLoop (or its stand-in) to Cloud Run, with the Groq key in Secret Manager.
+  Give its service account `roles/run.invoker` on `transactions` and set
+  `TRANSACTIONS_AUTH=id_token`.
 - Create the Firestore database and the vector index.
 - Deploy the orchestrator to Cloud Run; connect it to Pub/Sub with a push subscription.
 
