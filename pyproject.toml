@@ -6,10 +6,16 @@ requires-python = ">=3.11"
 dependencies = []   # added one at a time as each piece is built
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+orders = ["fastapi==0.165.0", "pydantic==2.14.4", "uvicorn==0.55.0"]
+dev = ["httpx2==2.17.0", "pytest==9.2.0", "ruff==0.17.6"]
+
+# Only "nightwatch" is a Python package to install; the other folders are not.
+[tool.setuptools.packages.find]
+include = ["nightwatch*"]
 
 [tool.ruff]
 line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

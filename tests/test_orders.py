@@ -1,0 +1,177 @@
+import json
+import logging
+import tomllib
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from services.orders.json_logging import JsonFormatter
+from services.orders.main import create_app, memory_mb
+
+ROOT = Path(__file__).resolve().parent.parent
+ORDER = {"item": "keyboard", "quantity": 2, "unit_price": 25.5}
+TOKEN = {"X-Chaos-Token": "test-token"}
+SETTINGS = [
+    "K_SERVICE",
+    "K_REVISION",
+    "ORDER_CURRENCY",
+    "MEMORY_WARN_MB",
+    "CHAOS_TOKEN",
+    "CHAOS_SLOW_MS",
+    "CHAOS_ERROR_RATE",
+    "CHAOS_LEAK_KB",
+]
+
+
+class Collector(logging.Handler):
+    """Keeps every log line, exactly as it would be printed."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFormatter(JsonFormatter())
+        self.lines: list[str] = []
+
+    def emit(self, record):
+        self.lines.append(self.format(record))
+
+    def entries(self, message=None):
+        parsed = [json.loads(line) for line in self.lines]
+        return [e for e in parsed if message is None or e["message"] == message]
+
+
+@pytest.fixture
+def make_app(monkeypatch):
+    """Build a fresh app with the given environment variables and capture its logs."""
+    for name in SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    collector = Collector()
+
+    def build(**env):
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        client = TestClient(create_app())
+        logging.getLogger("orders").addHandler(collector)
+        return client, collector
+
+    yield build
+    logging.getLogger("orders").removeHandler(collector)
+
+
+def test_create_and_read_order(make_app):
+    client, _ = make_app()
+    created = client.post("/orders", json=ORDER)
+    assert created.status_code == 201
+    assert created.json()["total"] == 51.0
+    assert client.get(f"/orders/{created.json()['id']}").json() == created.json()
+    assert client.get("/orders").json() == [created.json()]
+
+
+def test_missing_order_and_invalid_input(make_app):
+    client, _ = make_app()
+    assert client.get("/orders/nope").status_code == 404
+    assert client.post("/orders", json={**ORDER, "quantity": 0}).status_code == 422
+
+
+def test_request_log_has_the_fields_nightwatch_needs(make_app):
+    client, logs = make_app(K_REVISION="orders-00002")
+    client.post("/orders", json=ORDER)
+    entry = logs.entries("request finished")[0]
+    assert entry["severity"] == "INFO"
+    assert entry["revision"] == "orders-00002"
+    assert entry["status"] == 201
+    assert entry["path"] == "/orders"
+    assert entry["latency_ms"] >= 0
+    assert entry["memory_mb"] > 0
+    assert entry["request_id"]
+
+
+def test_slow_switch(make_app):
+    client, logs = make_app(CHAOS_SLOW_MS="50")
+    client.get("/orders")
+    assert logs.entries("request finished")[0]["latency_ms"] >= 50
+    assert logs.entries("slow database query")[0]["dependency"] == "orders-db"
+
+
+def test_error_switch(make_app):
+    client, logs = make_app(CHAOS_ERROR_RATE="1")
+    assert client.get("/orders").status_code == 503
+    assert logs.entries("database connection failed")[0]["error_type"] == "ConnectionError"
+    assert logs.entries("request finished")[0]["severity"] == "ERROR"
+    assert client.get("/health").status_code == 200
+
+
+def test_bad_config_breaks_only_order_creation(make_app):
+    client, logs = make_app(ORDER_CURRENCY="USDD")
+    assert client.post("/orders", json=ORDER).status_code == 500
+    assert client.get("/orders").status_code == 200
+    errors = [e for e in logs.entries() if e.get("error_type") == "ConfigError"]
+    assert errors[0]["setting"] == "ORDER_CURRENCY"
+    assert "USDD" in errors[0]["message"]
+
+
+def test_memory_leak_grows_memory_and_warns(make_app):
+    client, logs = make_app(CHAOS_LEAK_KB="10240", MEMORY_WARN_MB="1", CHAOS_TOKEN="test-token")
+    before = memory_mb()
+    for _ in range(5):
+        client.get("/orders")
+    assert memory_mb() - before > 40  # 5 requests x 10 MB
+    assert logs.entries("high memory usage")
+    assert client.delete("/admin/chaos", headers=TOKEN).json()["leaked_kb"] == 0
+
+
+def test_chaos_endpoint_is_off_without_a_token(make_app):
+    client, _ = make_app()
+    assert client.get("/admin/chaos", headers=TOKEN).status_code == 404
+    assert client.post("/admin/chaos", json={"error_rate": 1}, headers=TOKEN).status_code == 404
+
+
+def test_chaos_endpoint_rejects_wrong_token_and_bad_values(make_app):
+    client, _ = make_app(CHAOS_TOKEN="test-token")
+    wrong = {"X-Chaos-Token": "guess"}
+    assert client.post("/admin/chaos", json={"error_rate": 1}, headers=wrong).status_code == 401
+    assert client.post("/admin/chaos", json={"error_rate": 1}).status_code == 401
+    for bad in ({"error_rate": 2}, {"slow_ms": -1}, {"unknown": 1}):
+        assert client.post("/admin/chaos", json=bad, headers=TOKEN).status_code == 422
+
+
+def test_chaos_switches_change_and_reset_at_runtime(make_app):
+    client, _ = make_app(CHAOS_TOKEN="test-token")
+    client.post("/admin/chaos", json={"error_rate": 1}, headers=TOKEN)
+    assert client.get("/orders").status_code == 503
+    client.delete("/admin/chaos", headers=TOKEN)
+    assert client.get("/orders").status_code == 200
+
+
+def test_logs_never_give_away_the_chaos_lab(make_app):
+    """If the logs said "chaos", NightWatch would be reading the answer."""
+    client, logs = make_app(CHAOS_TOKEN="test-token", MEMORY_WARN_MB="1")
+    client.post(
+        "/admin/chaos",
+        json={"slow_ms": 1, "error_rate": 1, "leak_kb": 1},
+        headers=TOKEN,
+    )
+    client.get("/orders")
+    client.delete("/admin/chaos", headers=TOKEN)
+    assert logs.lines
+    assert not [line for line in logs.lines if "chaos" in line.lower()]
+
+
+def test_unexpected_crash_is_logged_with_stack_trace(make_app, monkeypatch):
+    client, logs = make_app()
+
+    def crash(_):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("services.orders.chaos.Chaos.leak_memory", crash)
+    assert client.get("/orders").status_code == 500
+    entry = logs.entries("unhandled exception")[0]
+    assert entry["error_type"] == "RuntimeError"
+    assert "boom" in entry["stack_trace"]
+
+
+def test_docker_requirements_match_pyproject():
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    lines = (ROOT / "services/orders/requirements.txt").read_text().splitlines()
+    pinned = [line for line in lines if line and not line.startswith("#")]
+    assert pinned == pyproject["project"]["optional-dependencies"]["orders"]

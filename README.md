@@ -28,4 +28,8 @@ after a prompt change, and drops in retrieval quality.
 _Not measured yet._
 
 ## Known limitations
-_To be filled in honestly as the project grows._
+- `orders` is a demo service: its "database" is simulated and orders are held in memory, so
+  they are lost on restart and not shared between instances.
+- Runtime chaos switches change one instance only, so the service must run with at most one
+  instance during chaos tests.
+- The chaos failures are simpler and cleaner than real production failures.
