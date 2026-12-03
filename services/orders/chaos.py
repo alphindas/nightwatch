@@ -1,13 +1,13 @@
-"""Failure switches: break the service on purpose so NightWatch has something to find.
+"""Failure switches that are changed while the service runs (POST /admin/chaos).
 
-Each switch can be set at startup (environment variable, like a bad deploy) or changed
-while running (POST /admin/chaos, like a failure with no deploy).
+They act like failures with no deploy. Failures caused BY a deploy are not here: they are
+ordinary settings with bad values (see config.py), so nothing in the service's settings
+gives away that it is a test.
 
 IMPORTANT: nothing here may write a log line that mentions chaos. The logs must show only
 what a real failure would show, otherwise NightWatch is just reading the answer.
 """
 
-import os
 import random
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,19 +19,14 @@ LEAK_CAP_MB = 1024
 class Switches(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    slow_ms: int = Field(0, ge=0, le=30_000)  # extra database delay per request
+    slow_ms: int = Field(0, ge=0, le=30_000)  # extra database delay per query
     error_rate: float = Field(0.0, ge=0.0, le=1.0)  # share of requests that fail
     leak_kb: int = Field(0, ge=0, le=51_200)  # memory kept forever per request
 
 
 class Chaos:
     def __init__(self) -> None:
-        self.startup = Switches(
-            slow_ms=os.getenv("CHAOS_SLOW_MS", "0"),
-            error_rate=os.getenv("CHAOS_ERROR_RATE", "0"),
-            leak_kb=os.getenv("CHAOS_LEAK_KB", "0"),
-        )
-        self.current = self.startup.model_copy()
+        self.current = Switches()  # everything off
         self.leaked: list[bytes] = []
         self.leaked_kb = 0
 
@@ -40,8 +35,8 @@ class Chaos:
         self.current = Switches(**{**self.current.model_dump(), **changes})
 
     def reset(self) -> None:
-        """Go back to the startup values and free the leaked memory."""
-        self.current = self.startup.model_copy()
+        """Turn everything off and free the leaked memory."""
+        self.current = Switches()
         self.leaked.clear()
         self.leaked_kb = 0
 

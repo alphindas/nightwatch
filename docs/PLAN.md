@@ -33,6 +33,8 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
    use a small stand-in with the same interface.
 3. `nightwatch/common/telemetry.py`: the logs/metrics/deploys interface, with `local` and
    `gcp` backends.
+   - Must hide the chaos lab from the agents. Add a test that fails if `/admin/chaos` or
+     `CHAOS_` ever reaches agent input.
 4. `chaos/`: switch runner plus the first **10 scenarios** (YAML), each with its true root
    cause, expected evidence, and safe/unsafe fixes.
 5. `nightwatch/agents/single_agent.py`: one ADK agent with Gemini. It investigates and

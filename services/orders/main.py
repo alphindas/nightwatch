@@ -3,7 +3,6 @@
 Run locally:  uvicorn services.orders.main:app --port 8080 --no-access-log
 """
 
-import asyncio
 import logging
 import secrets
 import time
@@ -14,12 +13,18 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .cache import QueryCache
 from .chaos import Chaos
 from .config import SUPPORTED_CURRENCIES, load_config
+from .database import Database, QueryTimeout
 from .json_logging import setup_logging
 
 # Orders live in memory. Capped, so normal traffic cannot look like a memory leak.
 MAX_STORED_ORDERS = 500
+
+# Above these, a healthy service has something worth a warning.
+SLOW_QUERY_MS = 500
+LONG_POOL_WAIT_MS = 200
 
 # Paths that do not get a request log line.
 UNLOGGED_PATHS = ("/health", "/admin/chaos")
@@ -46,15 +51,21 @@ def create_app() -> FastAPI:
     setup_logging()
     config = load_config()
     chaos = Chaos()
+    database = Database(config.db_pool_size, config.db_timeout_ms)
+    cache = QueryCache(config.query_cache_max_entries)
     orders: OrderedDict[str, dict] = OrderedDict()
     app = FastAPI(title="orders")
     # Every log line says which service and revision wrote it.
     who = {"service": config.service, "revision": config.revision}
 
-    log.info(
-        "service started",
-        extra={"fields": {**who, "order_currency": config.order_currency}},
-    )
+    # The settings are listed one by one so a secret can never be logged by accident.
+    settings = {
+        "order_currency": config.order_currency,
+        "db_pool_size": config.db_pool_size,
+        "db_timeout_ms": config.db_timeout_ms,
+        "query_cache_max_entries": config.query_cache_max_entries,
+    }
+    log.info("service started", extra={"fields": {**who, **settings}})
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
@@ -98,16 +109,9 @@ def create_app() -> FastAPI:
         return response
 
     async def use_database(request: Request) -> None:
-        """Stands in for a database call. This is where the failures show up."""
+        """Every order request goes through the database. Failures show up here."""
         chaos.leak_memory()
         fields = {**who, "request_id": request.state.request_id, "dependency": "orders-db"}
-
-        if chaos.current.slow_ms:
-            await asyncio.sleep(chaos.current.slow_ms / 1000)
-            log.warning(
-                "slow database query",
-                extra={"fields": {**fields, "duration_ms": chaos.current.slow_ms}},
-            )
 
         if chaos.should_fail():
             log.error(
@@ -115,6 +119,33 @@ def create_app() -> FastAPI:
                 extra={"fields": {**fields, "error_type": "ConnectionError"}},
             )
             raise HTTPException(503, "database unavailable")
+
+        try:
+            wait_ms, query_ms = await database.query(extra_ms=chaos.current.slow_ms)
+        except QueryTimeout:
+            log.error(
+                "database query timed out",
+                extra={
+                    "fields": {
+                        **fields,
+                        "error_type": "QueryTimeout",
+                        "timeout_ms": config.db_timeout_ms,
+                    }
+                },
+            )
+            raise HTTPException(503, "database unavailable") from None
+
+        if wait_ms > LONG_POOL_WAIT_MS:
+            log.warning(
+                "waited for a database connection",
+                extra={"fields": {**fields, "wait_ms": wait_ms, "pool_size": config.db_pool_size}},
+            )
+        if query_ms > SLOW_QUERY_MS:
+            log.warning(
+                "slow database query",
+                extra={"fields": {**fields, "duration_ms": query_ms}},
+            )
+        cache.add(request.state.request_id)
 
     @app.get("/health")
     def health():
@@ -162,10 +193,10 @@ def create_app() -> FastAPI:
     # ---------- chaos endpoint (for the chaos lab only) ----------
 
     def require_chaos_token(x_chaos_token: str = Header("")) -> None:
-        if not config.chaos_token:
+        if not config.admin_token:
             raise HTTPException(404, "Not Found")
         # compare_digest takes the same time for right and wrong guesses.
-        if not secrets.compare_digest(x_chaos_token.encode(), config.chaos_token.encode()):
+        if not secrets.compare_digest(x_chaos_token.encode(), config.admin_token.encode()):
             raise HTTPException(401, "wrong chaos token")
 
     admin = {"dependencies": [Depends(require_chaos_token)], "include_in_schema": False}

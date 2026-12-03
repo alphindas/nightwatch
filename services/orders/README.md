@@ -7,7 +7,7 @@ A small orders API that NightWatch watches. Orders are kept in memory.
 uv venv .venv                                   # first time only
 source .venv/bin/activate
 uv pip install -e ".[dev,orders]"               # first time only
-CHAOS_TOKEN=local-test uvicorn services.orders.main:app --port 8080 --no-access-log
+ADMIN_TOKEN=local-test uvicorn services.orders.main:app --port 8080 --no-access-log
 ```
 In a second terminal:
 ```bash
@@ -15,24 +15,39 @@ curl -X POST localhost:8080/orders -H 'Content-Type: application/json' \
   -d '{"item":"keyboard","quantity":2,"unit_price":25.5}'
 ```
 
-## Failure switches
-| Failure | At startup (like a bad deploy) | While running (no deploy) | What the logs show |
-|---|---|---|---|
-| Slow | `CHAOS_SLOW_MS=2000` | `{"slow_ms": 2000}` | `slow database query`, high `latency_ms` |
-| Errors | `CHAOS_ERROR_RATE=0.5` | `{"error_rate": 0.5}` | `database connection failed`, status 503 |
-| Memory leak | `CHAOS_LEAK_KB=1024` | `{"leak_kb": 1024}` | rising `memory_mb`, `high memory usage` |
-| Bad config | `ORDER_CURRENCY=USDD` | not possible | `unsupported currency`, status 500 |
+## Failures
+There are two kinds, so that "roll back" is not always the right answer.
 
-Change switches while running (needs `CHAOS_TOKEN`; without it the endpoint returns 404):
+### Caused by a deploy: an ordinary setting with a bad value
+| Failure | Setting | Healthy default | What the logs show |
+|---|---|---|---|
+| Slow | `DB_POOL_SIZE=1` | 10 | `waited for a database connection` (only with concurrent requests) |
+| Errors | `DB_TIMEOUT_MS=50` | 5000 | `database query timed out`, status 503 (most requests, not all) |
+| Memory leak | `QUERY_CACHE_MAX_ENTRIES=0` (no limit) | 50 | rising `memory_mb`, `high memory usage` |
+| Bad config | `ORDER_CURRENCY=USDD` | USD | `unsupported currency`, status 500 on new orders |
+
+The `service started` log line records the values of these four settings.
+
+### With no deploy: switches changed while running
+| Failure | Switch | What the logs show |
+|---|---|---|
+| Slow | `{"slow_ms": 2000}` | `slow database query`, high `latency_ms` |
+| Errors | `{"error_rate": 0.5}` | `database connection failed`, status 503 |
+| Memory leak | `{"leak_kb": 1024}` | rising `memory_mb`, `high memory usage` |
+
+These need `ADMIN_TOKEN` (in the cloud, from Secret Manager); without it the endpoint
+returns 404.
 ```bash
 curl -X POST localhost:8080/admin/chaos -H 'X-Chaos-Token: local-test' \
   -H 'Content-Type: application/json' -d '{"error_rate": 0.5}'
 curl -X DELETE localhost:8080/admin/chaos -H 'X-Chaos-Token: local-test'   # back to normal
 ```
-Switches only take effect when requests arrive on `/orders`.
+Failures only show when requests arrive on `/orders`.
 
 ## Rule for NightWatch: do not let it see the answer
-The app's own logs never mention chaos. Two other places could still give it away, so the
-telemetry layer (Phase 1, item 3) must hide them from the agents:
-- `CHAOS_*` environment variables in a revision's settings
-- calls to `/admin/chaos` in Cloud Run's own request logs
+The app's own logs never mention chaos, and no service setting is named after it. The
+telemetry layer (Phase 1, item 3) must also keep calls to `/admin/chaos`, which appear in
+Cloud Run's own request logs, away from the agents.
+
+In the cloud, `ADMIN_TOKEN` comes from Secret Manager. Give the secret a neutral name too,
+such as `orders-admin-token`, because the name is visible in the service's settings.
