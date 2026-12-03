@@ -1,0 +1,31 @@
+# NightWatch
+
+**An AI on-call engineer for AI apps.** When a live AI app breaks (errors spike, it gets
+slow, costs jump, answers start hallucinating), a team of AI agents investigates, finds the
+root cause with evidence, proposes a safe fix that a human approves, and writes the
+incident report.
+
+> Status: **Week 1, foundation, in progress.** No results yet. This README will only ever
+> report numbers measured on the chaos-lab scenarios in `chaos/`.
+
+## What's different
+Commercial AI SRE tools focus on normal server failures. NightWatch also understands
+**AI-specific failures**: model provider outages, token-cost spikes, hallucination spikes
+after a prompt change, and drops in retrieval quality.
+
+## Layout
+| Folder | What's in it |
+|---|---|
+| `services/` | The apps being watched: SupportLoop (RAG chatbot) and a small `orders` API |
+| `nightwatch/` | The agents, the remediation MCP server, incident memory, safety checks |
+| `chaos/` | Repeatable failure scenarios, each with a known true root cause |
+| `evals/` | Eval runner and scoreboard |
+| `infra/` | GCP setup scripts |
+| `ui/` | "Show your thinking" page |
+| `docs/` | Architecture, eval and guardrail plan, results |
+
+## Results
+_Not measured yet._
+
+## Known limitations
+_To be filled in honestly as the project grows._

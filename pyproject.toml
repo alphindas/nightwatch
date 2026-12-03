@@ -1,0 +1,15 @@
+[project]
+name = "nightwatch"
+version = "0.1.0"
+description = "AI on-call engineer for AI apps"
+requires-python = ">=3.11"
+dependencies = []   # added one at a time as each piece is built
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
