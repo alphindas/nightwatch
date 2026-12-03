@@ -4,7 +4,7 @@ NightWatch is an AI on-call engineer for AI apps. When a live AI app breaks, a t
 agents investigates, finds the root cause with evidence, proposes a safe fix (human
 approval required) and writes the incident report. Owner: Alphin Das.
 
-The app being watched is SupportLoop (RAG support chatbot) plus a small `orders` service,
+The app being watched is SupportLoop (RAG banking support chatbot) plus a small `transactions` service,
 both on Cloud Run.
 
 ## How to work
@@ -51,7 +51,7 @@ both on Cloud Run.
 - Every service scales to zero when idle.
 
 ## Layout
-- `services/supportloop/`, `services/orders/` — the apps being watched
+- `services/supportloop/`, `services/transactions/` — the apps being watched
 - `nightwatch/` — agents, tools, MCP server, memory, safety
 - `chaos/` — failure switches and scenarios with known root causes
 - `evals/` — eval runner and scoreboard
