@@ -3,7 +3,13 @@ name = "nightwatch"
 version = "0.1.0"
 description = "AI on-call engineer for AI apps"
 requires-python = ">=3.11"
-dependencies = []   # added one at a time as each piece is built
+# What NightWatch itself needs; added as each piece is built.
+dependencies = [
+    "google-auth==2.63.2",
+    "httpx2==2.17.0",
+    "mcp==2.3.0",
+    "requests==2.34.2",
+]
 
 [project.optional-dependencies]
 orders = ["fastapi==0.165.0", "pydantic==2.14.4", "uvicorn==0.55.0"]

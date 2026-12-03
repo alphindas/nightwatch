@@ -1,0 +1,48 @@
+"""The two ways we talk to Google: MCP tool calls, and plain REST for revisions.
+
+Both log in with Application Default Credentials: your own login on a laptop, or the
+service account when running on Google Cloud. No keys are stored anywhere.
+"""
+
+import json
+
+import google.auth
+import httpx2
+from google.auth.transport.requests import Request
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+LOGGING_MCP = "https://logging.googleapis.com/mcp"
+MONITORING_MCP = "https://monitoring.googleapis.com/mcp"
+SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+TIMEOUT_SECONDS = 30
+
+
+def auth_headers(project: str) -> dict:
+    credentials, _ = google.auth.default(scopes=[SCOPE])
+    credentials.refresh(Request())
+    return {"Authorization": f"Bearer {credentials.token}", "x-goog-user-project": project}
+
+
+async def call_tool_on(server, tool: str, arguments: dict) -> dict:
+    """Call one MCP tool and return its result as a dictionary."""
+    async with Client(server) as client:
+        result = await client.call_tool(tool, arguments)
+    text = " ".join(block.text for block in result.content if block.type == "text")
+    if result.is_error:
+        raise RuntimeError(f"{tool} failed: {text[:500]}")
+    if result.structured_content is not None:
+        return result.structured_content
+    return json.loads(text)
+
+
+async def call_mcp_tool(url: str, tool: str, arguments: dict, project: str) -> dict:
+    async with httpx2.AsyncClient(headers=auth_headers(project), timeout=TIMEOUT_SECONDS) as http:
+        return await call_tool_on(streamable_http_client(url, http_client=http), tool, arguments)
+
+
+async def get_json(url: str, project: str) -> dict:
+    async with httpx2.AsyncClient(headers=auth_headers(project), timeout=TIMEOUT_SECONDS) as http:
+        response = await http.get(url)
+        response.raise_for_status()
+        return response.json()

@@ -34,4 +34,8 @@ _Not measured yet._
   instance during chaos tests.
 - `supportloop` is currently a stand-in, not the real SupportLoop: word-matching search and a
   fake model with invented prices. Its token, cost and latency numbers are simulated.
+- The `gcp` telemetry backend is tested against fakes only. It has not yet read a real
+  project.
+- In `gcp` mode, Cloud Run's own request counts include health checks and the few calls that
+  flip failure switches. The calls' log lines are hidden; the numbers cannot be separated.
 - The chaos failures are simpler and cleaner than real production failures.

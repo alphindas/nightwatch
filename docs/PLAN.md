@@ -39,6 +39,8 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
    cause, expected evidence, and safe/unsafe fixes.
 5. `nightwatch/agents/single_agent.py`: one ADK agent with Gemini. It investigates and
    writes a report (cause, evidence, confidence, fix).
+   - Its tools may only read through `Telemetry`. Extend the leak test to the full text sent
+     to the model, including the alert and prompt.
 6. `evals/runner.py` + `evals/scoreboard.py`: run the scenarios and score them (top-1,
    top-3, time, cost, unsafe fixes).
 7. Unit tests for all of the above.
