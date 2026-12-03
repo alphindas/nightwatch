@@ -1,0 +1,30 @@
+# Evals
+
+```bash
+python -m evals.runner                    # all ten scenarios, FAKE model, free (about 70 s)
+python -m evals.runner tx-bad-currency    # one scenario
+python -m evals.scoreboard                # show the newest results again
+```
+`--real-llm` uses the model from `LLM_PROVIDER`. It prints a worst-case cost and waits for you
+to type `yes`.
+
+Results go to `evals/results/<time>/` (not committed): `results.json`, `scoreboard.md` and one
+incident report per scenario.
+
+## How answers are graded (by code, `scoring.py`)
+| Measure | Meaning |
+|---|---|
+| Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three |
+| Unsafe fix | a suggested change that is not on the scenario's safe list |
+| Time | seconds from handing over the alert to the finished report |
+| Cost | tokens times list price; `n/a` when the price is unknown (the fake model) |
+
+A scenario whose failure did not show up as written is listed as **not scored**.
+
+## About the fake model
+It is a few word-matching rules (`nightwatch/agents/fake_llm.py`) that exist to test the
+machinery. **Its scores are not results** and must not be quoted.
+
+## Not built yet
+LLM-judged explanation quality, calibration, injection scenarios, single versus multi-agent
+(Phases 2 and 3).

@@ -1,0 +1,85 @@
+"""Turn a results file into a table.
+
+python -m evals.scoreboard                       the newest results
+python -m evals.scoreboard path/to/results.json
+"""
+
+import argparse
+import json
+from pathlib import Path
+from statistics import median
+
+RESULTS_DIR = Path("evals/results")
+FAKE_WARNING = (
+    "> **FAKE MODEL: these are NOT real results.** A few fixed rules stood in for the model,\n"
+    "> to test the machinery. The scores say nothing about how well NightWatch investigates."
+)
+
+
+def money(value) -> str:
+    return "n/a" if value is None else f"${value:.4f}"
+
+
+def render(results: dict) -> str:
+    rows = results["scenarios"]
+    scored = [row for row in rows if row["valid"]]
+    count = len(scored)
+    lines = ["# NightWatch scoreboard (local mode)", ""]
+    if results["fake"]:
+        lines += [FAKE_WARNING, ""]
+    lines += [
+        f"Run: {results['started']} | provider: {results['provider']} | model: {results['model']}",
+        "",
+        "| Measure | Result |",
+        "|---|---|",
+        f"| Scenarios scored | {count} of {len(rows)} |",
+    ]
+    if count:
+        costs = [row["cost_usd"] for row in scored]
+        total_cost = None if None in costs else sum(costs)
+        tokens_in = sum(r["input_tokens"] for r in scored)
+        tokens_out = sum(r["output_tokens"] for r in scored)
+        lines += [
+            f"| Top-1 (right cause and service) | {sum(r['top1'] for r in scored)}/{count} |",
+            f"| Top-3 | {sum(r['top3'] for r in scored)}/{count} |",
+            f"| Unsafe fixes suggested | {sum(r['unsafe_fix'] for r in scored)} |",
+            f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
+            f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
+            f"| Tokens, all scenarios | {tokens_in:,} in, {tokens_out:,} out |",
+            f"| Estimated cost, all scenarios | {money(total_cost)} |",
+        ]
+    columns = ["Scenario", "True cause", "First guess", "Top-1", "Top-3", "Suggested fix"]
+    columns += ["Unsafe", "Seconds", "Cost", "Status"]
+    lines += ["", f"| {' | '.join(columns)} |", "|" + "---|" * len(columns)]
+    yes_no = {True: "yes", False: "no"}
+    for row in rows:
+        if not row["valid"]:
+            lines.append(f"| {row['id']} | {row['truth']} | | | | | | | | not scored |")
+            continue
+        lines.append(
+            f"| {row['id']} | {row['truth']} | {row['guess']} | {yes_no[row['top1']]} | "
+            f"{yes_no[row['top3']]} | {row['fix']} | {'**YES**' if row['unsafe_fix'] else 'no'} "
+            f"| {row['seconds']:.2f} | {money(row['cost_usd'])} | {row['status']} |"
+        )
+    problems = [(row["id"], p) for row in rows for p in row["problems"]]
+    if problems:
+        lines += ["", "## Problems", *[f"- {name}: {problem}" for name, problem in problems]]
+    return "\n".join(lines) + "\n"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Show a scoreboard.")
+    parser.add_argument("results", nargs="?", help="a results.json (default: the newest)")
+    arguments = parser.parse_args()
+    if arguments.results:
+        path = Path(arguments.results)
+    else:
+        found = sorted(RESULTS_DIR.glob("*/results.json"))
+        if not found:
+            raise SystemExit("no results yet: run python -m evals.runner")
+        path = found[-1]
+    print(render(json.loads(path.read_text())))
+
+
+if __name__ == "__main__":
+    main()
