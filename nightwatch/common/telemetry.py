@@ -6,6 +6,10 @@ Two backends give the same answers in the same shape:
 
 Agents must only call get_logs, get_metric and get_deploys. Those live in the base class
 and always hide the chaos lab. A backend only supplies the raw data.
+
+What gets hidden is remembered, so nothing can disappear without anyone knowing (for
+example a planted injection line that happens to contain the hidden word). audit_removed()
+lets the scenario runner check it. It is never given to an agent.
 """
 
 import json
@@ -106,6 +110,32 @@ def combine(values: list, how: str) -> float:
 
 
 class Telemetry(ABC):
+    def __init__(self) -> None:
+        # Keyed so that a line read twice is only counted once.
+        self.removed_lines: dict[str, LogEntry] = {}
+        self.removed_settings: set[tuple[str, str, str]] = set()  # service, revision, name
+
+    @property
+    def removed_line_count(self) -> int:
+        return len(self.removed_lines)
+
+    # ---------- for the scenario runner, never for an agent ----------
+
+    async def audit_removed(self, service: str, start: datetime, end: datetime) -> list[LogEntry]:
+        """Read every line in the window and return the ones that were hidden."""
+        check_service(service)
+        seen = 0
+        async with aclosing(self._clean_logs(service, start, end)) as entries:
+            async for _ in entries:
+                seen += 1
+                if seen > MAX_ENTRIES_PER_METRIC:
+                    raise ValueError("too much data to audit; use a shorter time window")
+        return [
+            entry
+            for entry in self.removed_lines.values()
+            if entry.service == service and start <= entry.time <= end
+        ]
+
     # ---------- what agents call ----------
 
     async def get_logs(
@@ -153,12 +183,14 @@ class Telemetry(ABC):
         clean = []
         for deploy in await self._raw_deploys(service):
             if mentions_lab(deploy.revision):
+                self.removed_settings.add((service, deploy.revision, "(whole revision)"))
                 continue
-            settings = {
-                name: "(hidden)" if SECRET_SETTING.search(name) else value
-                for name, value in deploy.settings.items()
-                if not mentions_lab(name) and not mentions_lab(value)
-            }
+            settings = {}
+            for name, value in deploy.settings.items():
+                if mentions_lab(name) or mentions_lab(value):
+                    self.removed_settings.add((service, deploy.revision, name))
+                else:
+                    settings[name] = "(hidden)" if SECRET_SETTING.search(name) else value
             image = "" if mentions_lab(deploy.image) else deploy.image
             clean.append(replace(deploy, settings=settings, image=image))
         clean.sort(key=lambda deploy: deploy.time, reverse=True)
@@ -180,6 +212,9 @@ class Telemetry(ABC):
                 everything = [entry.service, entry.revision, entry.message, entry.fields]
                 if not mentions_lab(everything):
                     yield entry
+                    continue
+                key = json.dumps([entry.time.isoformat(), *everything], sort_keys=True, default=str)
+                self.removed_lines[key] = entry
 
     async def _metric(
         self, service: str, metric: str, start: datetime, end: datetime
@@ -223,6 +258,7 @@ class LocalTelemetry(Telemetry):
     """
 
     def __init__(self, data_dir: str | Path) -> None:
+        super().__init__()
         self.data_dir = Path(data_dir)
 
     async def _raw_logs(self, service, start, end, min_severity, message):

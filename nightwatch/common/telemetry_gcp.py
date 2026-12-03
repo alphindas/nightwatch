@@ -5,6 +5,8 @@ metrics  Cloud Monitoring MCP server, tool list_timeseries (AI metrics come from
 deploys  Cloud Run Admin API: the Cloud Run MCP server cannot list revisions
 """
 
+import asyncio
+import random
 from datetime import UTC, datetime
 
 from . import google_api
@@ -12,6 +14,9 @@ from .telemetry import SEVERITIES, Deploy, LogEntry, MetricPoint, Telemetry, par
 
 PAGE_SIZE = 500
 MAX_PAGES = 11  # enough for the metric limit of 5000 entries
+# Cloud Logging allows 60 reads a minute per project. When it says "slow down", wait this long
+# and try again. The waits add up to just over a minute, then we give up.
+RETRY_WAITS_SECONDS = (2, 5, 10, 20, 30)
 
 # Metric name -> (Cloud Run metric, how to combine all instances)
 CLOUD_RUN_METRICS = {
@@ -74,7 +79,10 @@ class GcpTelemetry(Telemetry):
         region: str,
         call_tool=google_api.call_mcp_tool,
         get_json=google_api.get_json,
+        sleep=asyncio.sleep,
     ) -> None:
+        super().__init__()
+        self.sleep = sleep
         self.project = project
         self.region = region
         self.call_tool = call_tool  # swapped for a fake in tests
@@ -99,9 +107,7 @@ class GcpTelemetry(Telemetry):
             "pageSize": PAGE_SIZE,
         }
         for _ in range(MAX_PAGES):
-            page = await self.call_tool(
-                google_api.LOGGING_MCP, "list_log_entries", dict(arguments), self.project
-            )
+            page = await self._read_logs(dict(arguments))
             for raw in page.get("entries", []):
                 entry = to_log_entry(raw, service)
                 if entry:
@@ -109,6 +115,18 @@ class GcpTelemetry(Telemetry):
             if not page.get("nextPageToken"):
                 return
             arguments["pageToken"] = page["nextPageToken"]
+
+    async def _read_logs(self, arguments: dict) -> dict:
+        for wait in (*RETRY_WAITS_SECONDS, None):
+            try:
+                return await self.call_tool(
+                    google_api.LOGGING_MCP, "list_log_entries", arguments, self.project
+                )
+            except google_api.RateLimited:
+                if wait is None:
+                    raise
+                # A little randomness stops several agents retrying at the same moment.
+                await self.sleep(wait + random.random())
 
     async def _metric(self, service, metric, start, end):
         if metric not in CLOUD_RUN_METRICS:

@@ -31,6 +31,15 @@ The three calls live in one base class, so no backend can skip these:
 Service names are checked before they go into a cloud query, and search text is never sent
 to the cloud. Log text is still untrusted: wrapping it against prompt injection is Phase 3.
 
+## Nothing disappears silently
+Every hidden line is remembered and counted (`removed_line_count`). The scenario runner calls
+`audit_removed` and fails a scenario if any of its expected evidence was hidden, so a planted
+injection line cannot be quietly filtered out. Agents have no tool for either.
+
+## Rate limits
+Cloud Logging allows 60 `entries.list` requests a minute per project. A rate-limited log query
+waits 2, 5, 10, 20, then 30 seconds before giving up. Each page of 500 entries is one request.
+
 ## Not yet verified (needs your GCP project)
 - A real reply from `list_log_entries` and `list_timeseries`. The field names come from the
   tool descriptions the servers publish.
