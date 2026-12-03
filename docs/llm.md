@@ -1,0 +1,27 @@
+# Which language model NightWatch uses
+
+Code: `nightwatch/agents/llm.py`. One setting, `LLM_PROVIDER`:
+
+| `LLM_PROVIDER` | Default model | Needs |
+|---|---|---|
+| `vertex` (default) | `gemini-3.8-flash` | `GCP_PROJECT_ID`, Google login; `VERTEX_LOCATION` defaults to `global` |
+| `gemini_api` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
+| `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY`, and `uv pip install -e ".[groq]"` |
+
+`NIGHTWATCH_MODEL` overrides the model.
+
+**Do not give NightWatch the same provider as SupportLoop.** SupportLoop uses Groq. If both
+did, a Groq outage would break the app and the investigator at the same moment.
+
+## Checked on 2026-12-03
+- `gemini-3.8-flash`: stable, Vertex retirement "September 2, 2027 or later". The stronger
+  `gemini-4-carbon` is described as available to verified enterprise customers only.
+- Price per million tokens (input / output): `gemini-3.8-flash` $0.75 / $3.75 until
+  2026-12-31, then $1.50 / $7.50.
+- LiteLLM 1.82.7 and 1.82.8 were compromised. Pinned `1.106.2`: the newest release Google ADK
+  accepts (`<1.106.3`), with no vulnerabilities listed on PyPI.
+
+## Not verified
+- Vertex AI prices (the page could not be read). Costs use Gemini API prices.
+- That the models answer for this project: no real model call has been made yet.
+- That `roles/aiplatform.user` is the role ID behind "Agent Platform User".

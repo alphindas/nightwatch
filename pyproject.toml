@@ -5,9 +5,12 @@ description = "AI on-call engineer for AI apps"
 requires-python = ">=3.11"
 # What NightWatch itself needs; added as each piece is built.
 dependencies = [
+    "google-adk==2.15.1",
     "google-auth==2.63.2",
+    "google-genai==2.34.0",
     "httpx2==2.17.0",
     "mcp==2.3.0",
+    "pyyaml==6.0.4",
     "requests==2.34.2",
 ]
 
@@ -19,6 +22,8 @@ supportloop = [
     "pydantic==2.14.4",
     "uvicorn==0.55.0",
 ]
+# Only for LLM_PROVIDER=groq. Never 1.82.7 or 1.82.8 (compromised releases).
+groq = ["litellm==1.106.2"]
 dev = ["httpx2==2.17.0", "pytest==9.2.0", "ruff==0.17.6"]
 
 # Only "nightwatch" is a Python package to install; the other folders are not.
