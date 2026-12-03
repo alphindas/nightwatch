@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 
-from . import standin
+from . import standin, transactions_client
 from .chaos import Chaos
 from .config import Config
 
@@ -37,11 +37,22 @@ def milliseconds_since(started: float) -> float:
     return round((time.perf_counter() - started) * 1000, 1)
 
 
-async def answer(question: str, config: Config, chaos: Chaos, fields: dict) -> dict:
+async def answer(
+    question: str,
+    customer_id: str | None,
+    transfer_id: str | None,
+    config: Config,
+    chaos: Chaos,
+    fields: dict,
+    transport=None,
+) -> dict:
     """Answer one question. `fields` (service, revision, request id) go on every log line."""
     try:
         documents = find_documents(question, config, chaos, fields)
-        reply = await call_model(question, documents, config, chaos, fields)
+        account = ""
+        if (customer_id or transfer_id) and standin.account_lookup_needed(question):
+            account = await look_up_account(customer_id, transfer_id, config, fields, transport)
+        reply = await call_model(question, documents, account, config, chaos, fields)
     except standin.NotFound as error:
         log.error(str(error), extra={"fields": {**fields, "error_type": "ConfigError"}})
         raise AnswerFailed(500, "service is misconfigured") from None
@@ -68,7 +79,46 @@ def find_documents(question: str, config: Config, chaos: Chaos, fields: dict) ->
     return documents
 
 
-async def call_model(question: str, documents: list, config: Config, chaos: Chaos, fields: dict):
+async def look_up_account(customer_id, transfer_id, config: Config, fields: dict, transport) -> str:
+    """Ask the transactions service. The account facts themselves are never logged."""
+    fields = {**fields, "dependency": "transactions-api"}
+    started = time.perf_counter()
+    try:
+        facts = await asyncio.wait_for(
+            transactions_client.account_facts(
+                config.transactions_url, customer_id, transfer_id, transport
+            ),
+            timeout=config.transactions_timeout_ms / 1000,
+        )
+    except TimeoutError:
+        log.error(
+            "transactions request timed out",
+            extra={
+                "fields": {
+                    **fields,
+                    "error_type": "Timeout",
+                    "timeout_ms": config.transactions_timeout_ms,
+                }
+            },
+        )
+        raise AnswerFailed(504, "account service timed out") from None
+    except transactions_client.LookupFailed as error:
+        log.error(
+            "transactions request failed",
+            extra={"fields": {**fields, "error_type": error.kind, "upstream_status": error.status}},
+        )
+        raise AnswerFailed(502, "account service unavailable") from None
+
+    log.info(
+        "transactions call finished",
+        extra={"fields": {**fields, "transactions_latency_ms": milliseconds_since(started)}},
+    )
+    return facts
+
+
+async def call_model(
+    question: str, documents: list, account: str, config: Config, chaos: Chaos, fields: dict
+):
     system_prompt = standin.get_prompt(config.prompt_version)
     fields = {**fields, "model": config.llm_model, "prompt_version": config.prompt_version}
     failed = {**fields, "dependency": "llm-provider"}
@@ -83,7 +133,9 @@ async def call_model(question: str, documents: list, config: Config, chaos: Chao
     async def call():
         await asyncio.sleep(chaos.current.llm_slow_ms / 1000)
         history = "word" * chaos.current.history_tokens  # 4 characters = 1 token
-        return await standin.generate(question, documents, system_prompt, config.llm_model, history)
+        return await standin.generate(
+            question, documents, system_prompt, config.llm_model, history, account
+        )
 
     started = time.perf_counter()
     try:

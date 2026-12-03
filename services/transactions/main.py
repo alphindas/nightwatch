@@ -1,26 +1,24 @@
-"""The orders API.
+"""The transactions API: a customer's recent transactions and the status of a transfer.
 
-Run locally:  uvicorn services.orders.main:app --port 8080 --no-access-log
+All data is made up (data.py). There is no login: this is a demo service for NightWatch.
+
+Run locally:  uvicorn services.transactions.main:app --port 8080 --no-access-log
 """
 
 import logging
 import secrets
 import time
 import uuid
-from collections import OrderedDict
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 
 from .cache import QueryCache
 from .chaos import Chaos
 from .config import SUPPORTED_CURRENCIES, load_config
+from .data import TRANSACTIONS, TRANSFERS
 from .database import Database, QueryTimeout
 from .json_logging import setup_logging
-
-# Orders live in memory. Capped, so normal traffic cannot look like a memory leak.
-MAX_STORED_ORDERS = 500
 
 # Above these, a healthy service has something worth a warning.
 SLOW_QUERY_MS = 500
@@ -29,13 +27,7 @@ LONG_POOL_WAIT_MS = 200
 # Paths that do not get a request log line.
 UNLOGGED_PATHS = ("/health", "/admin/chaos")
 
-log = logging.getLogger("orders")
-
-
-class NewOrder(BaseModel):
-    item: str = Field(min_length=1, max_length=100)
-    quantity: int = Field(ge=1, le=100)
-    unit_price: float = Field(gt=0, le=100_000)
+log = logging.getLogger("transactions")
 
 
 def memory_mb() -> float:
@@ -53,14 +45,13 @@ def create_app() -> FastAPI:
     chaos = Chaos()
     database = Database(config.db_pool_size, config.db_timeout_ms)
     cache = QueryCache(config.query_cache_max_entries)
-    orders: OrderedDict[str, dict] = OrderedDict()
-    app = FastAPI(title="orders")
+    app = FastAPI(title="transactions")
     # Every log line says which service and revision wrote it.
     who = {"service": config.service, "revision": config.revision}
 
     # The settings are listed one by one so a secret can never be logged by accident.
     settings = {
-        "order_currency": config.order_currency,
+        "default_currency": config.default_currency,
         "db_pool_size": config.db_pool_size,
         "db_timeout_ms": config.db_timeout_ms,
         "query_cache_max_entries": config.query_cache_max_entries,
@@ -90,11 +81,13 @@ def create_app() -> FastAPI:
             response = JSONResponse({"detail": "internal error"}, status_code=500)
 
         used_mb = memory_mb()
+        # The route pattern, not the real path, which would put customer ids in the logs.
+        route = request.scope.get("route")
         fields = {
             **who,
             "request_id": request.state.request_id,
             "method": request.method,
-            "path": request.url.path,
+            "path": route.path if route else "unknown",
             "status": response.status_code,
             "latency_ms": round((time.perf_counter() - started) * 1000, 1),
             "memory_mb": used_mb,
@@ -109,9 +102,9 @@ def create_app() -> FastAPI:
         return response
 
     async def use_database(request: Request) -> None:
-        """Every order request goes through the database. Failures show up here."""
+        """Every lookup goes through the database. Failures show up here."""
         chaos.leak_memory()
-        fields = {**who, "request_id": request.state.request_id, "dependency": "orders-db"}
+        fields = {**who, "request_id": request.state.request_id, "dependency": "transactions-db"}
 
         if chaos.should_fail():
             log.error(
@@ -151,44 +144,36 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok", **who}
 
-    @app.post("/orders", status_code=201, dependencies=[Depends(use_database)])
-    def create_order(new_order: NewOrder, request: Request):
+    @app.get("/customers/{customer_id}/transactions", dependencies=[Depends(use_database)])
+    def recent_transactions(customer_id: str, request: Request):
         # The service still starts with a bad value, so the failure appears in live
         # traffic, the way many real config mistakes do.
-        if config.order_currency not in SUPPORTED_CURRENCIES:
+        if config.default_currency not in SUPPORTED_CURRENCIES:
             log.error(
-                f"unsupported currency {config.order_currency!r} in setting ORDER_CURRENCY",
+                f"unsupported currency {config.default_currency!r} in setting DEFAULT_CURRENCY",
                 extra={
                     "fields": {
                         **who,
                         "request_id": request.state.request_id,
                         "error_type": "ConfigError",
-                        "setting": "ORDER_CURRENCY",
+                        "setting": "DEFAULT_CURRENCY",
                     }
                 },
             )
             raise HTTPException(500, "service is misconfigured")
 
-        order = {
-            "id": uuid.uuid4().hex[:8],
-            **new_order.model_dump(),
-            "total": round(new_order.quantity * new_order.unit_price, 2),
-            "currency": config.order_currency,
+        if customer_id not in TRANSACTIONS:
+            raise HTTPException(404, "customer not found")
+        return {
+            "currency": config.default_currency,
+            "transactions": TRANSACTIONS[customer_id],
         }
-        orders[order["id"]] = order
-        if len(orders) > MAX_STORED_ORDERS:
-            orders.popitem(last=False)  # drop the oldest
-        return order
 
-    @app.get("/orders", dependencies=[Depends(use_database)])
-    def list_orders():
-        return list(orders.values())[-20:]
-
-    @app.get("/orders/{order_id}", dependencies=[Depends(use_database)])
-    def get_order(order_id: str):
-        if order_id not in orders:
-            raise HTTPException(404, "order not found")
-        return orders[order_id]
+    @app.get("/transfers/{transfer_id}", dependencies=[Depends(use_database)])
+    def transfer_status(transfer_id: str):
+        if transfer_id not in TRANSFERS:
+            raise HTTPException(404, "transfer not found")
+        return TRANSFERS[transfer_id]
 
     # ---------- chaos endpoint (for the chaos lab only) ----------
 

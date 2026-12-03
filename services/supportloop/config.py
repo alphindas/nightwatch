@@ -15,6 +15,8 @@ class Config:
     prompt_version: str
     retrieval_top_k: int  # how many articles are sent to the model
     search_index: str
+    transactions_url: str  # where the transactions service is
+    transactions_timeout_ms: int  # a call to it taking longer than this is given up
     # Password for the admin switch endpoint. Empty means the endpoint is switched off.
     admin_token: str
 
@@ -35,5 +37,7 @@ def load_config() -> Config:
         prompt_version=os.getenv("PROMPT_VERSION", "v1"),
         retrieval_top_k=read_number("RETRIEVAL_TOP_K", 3, lowest=1),
         search_index=os.getenv("SEARCH_INDEX", "support-v3"),
+        transactions_url=os.getenv("TRANSACTIONS_URL", "http://localhost:8080"),
+        transactions_timeout_ms=read_number("TRANSACTIONS_TIMEOUT_MS", 3000, lowest=1),
         admin_token=os.getenv("ADMIN_TOKEN", ""),
     )

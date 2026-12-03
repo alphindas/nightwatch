@@ -16,7 +16,7 @@ after a prompt change, and drops in retrieval quality.
 ## Layout
 | Folder | What's in it |
 |---|---|
-| `services/` | The apps being watched: SupportLoop (RAG chatbot) and a small `orders` API |
+| `services/` | The apps being watched: SupportLoop (a banking support chatbot) and a small `transactions` API |
 | `nightwatch/` | The agents, the remediation MCP server, incident memory, safety checks |
 | `chaos/` | Repeatable failure scenarios, each with a known true root cause |
 | `evals/` | Eval runner and scoreboard |
@@ -28,12 +28,14 @@ after a prompt change, and drops in retrieval quality.
 _Not measured yet._
 
 ## Known limitations
-- `orders` is a demo service: its "database" is simulated and orders are held in memory, so
-  they are lost on restart and not shared between instances.
+- `transactions` is a demo service: made-up banking data, a simulated "database" and no login.
+- `supportloop` takes the customer id from the request; a real bank would take it from the
+  login. It also calls `transactions` without a Google identity token, so it cannot yet call a
+  private Cloud Run service.
 - Runtime chaos switches change one instance only, so the service must run with at most one
   instance during chaos tests.
-- `supportloop` is currently a stand-in, not the real SupportLoop: word-matching search and a
-  fake model with invented prices. Its token, cost and latency numbers are simulated.
+- `supportloop` is currently a stand-in, not the real SupportLoop: word-matching search,
+  made-up bank articles and a fake model with invented prices. Its token, cost and latency numbers are simulated.
 - The `gcp` telemetry backend is tested against fakes only. It has not yet read a real
   project.
 - In `gcp` mode, Cloud Run's own request counts include health checks and the few calls that

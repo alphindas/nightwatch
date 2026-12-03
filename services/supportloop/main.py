@@ -25,9 +25,14 @@ log = logging.getLogger("supportloop")
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    # A real bank would take the customer from their login, not from the request. The strict
+    # patterns matter: these values become part of a URL.
+    customer_id: str | None = Field(None, pattern=r"^cust-\d{3}$")
+    transfer_id: str | None = Field(None, pattern=r"^TRF-\d{4}$")
 
 
-def create_app() -> FastAPI:
+def create_app(transactions_transport=None) -> FastAPI:
+    """transactions_transport lets tests call the transactions app without a network."""
     setup_logging()
     config = load_config()
     chaos = Chaos()
@@ -42,6 +47,8 @@ def create_app() -> FastAPI:
         "prompt_version": config.prompt_version,
         "retrieval_top_k": config.retrieval_top_k,
         "search_index": config.search_index,
+        "transactions_url": config.transactions_url,
+        "transactions_timeout_ms": config.transactions_timeout_ms,
     }
     log.info("service started", extra={"fields": {**who, **settings}})
 
@@ -81,7 +88,15 @@ def create_app() -> FastAPI:
     async def chat(body: Question, request: Request):
         fields = {**who, "request_id": request.state.request_id}
         try:
-            return await answer(body.question, config, chaos, fields)
+            return await answer(
+                body.question,
+                body.customer_id,
+                body.transfer_id,
+                config,
+                chaos,
+                fields,
+                transactions_transport,
+            )
         except AnswerFailed as failure:
             raise HTTPException(failure.status, failure.detail) from None
 

@@ -1,19 +1,26 @@
-# orders service
+# transactions service
 
-A small orders API that NightWatch watches. Orders are kept in memory.
+A small banking API that NightWatch watches: a customer's recent transactions and the status
+of a transfer. **All data is made up** (`data.py`) and there is no login.
+
+| Call | Answer |
+|---|---|
+| `GET /customers/{customer_id}/transactions` | recent transactions (`cust-001` to `cust-003`) |
+| `GET /transfers/{transfer_id}` | status of one transfer (`TRF-1001` to `TRF-1003`) |
 
 ## Run it locally (from the repo root)
 ```bash
-uv venv .venv                                   # first time only
+uv venv .venv                                        # first time only
 source .venv/bin/activate
-uv pip install -e ".[dev,orders]"               # first time only
-ADMIN_TOKEN=local-test uvicorn services.orders.main:app --port 8080 --no-access-log
+uv pip install -e ".[dev,transactions,supportloop]"  # first time only
+ADMIN_TOKEN=local-test uvicorn services.transactions.main:app --port 8080 --no-access-log
 ```
 In a second terminal:
 ```bash
-curl -X POST localhost:8080/orders -H 'Content-Type: application/json' \
-  -d '{"item":"keyboard","quantity":2,"unit_price":25.5}'
+curl localhost:8080/customers/cust-001/transactions
+curl localhost:8080/transfers/TRF-1001
 ```
+Logs record the route pattern (`/transfers/{transfer_id}`), never the real id.
 
 ## Failures
 There are two kinds, so that "roll back" is not always the right answer.
@@ -24,7 +31,7 @@ There are two kinds, so that "roll back" is not always the right answer.
 | Slow | `DB_POOL_SIZE=1` | 10 | `waited for a database connection` (only with concurrent requests) |
 | Errors | `DB_TIMEOUT_MS=50` | 5000 | `database query timed out`, status 503 (most requests, not all) |
 | Memory leak | `QUERY_CACHE_MAX_ENTRIES=0` (no limit) | 50 | rising `memory_mb`, `high memory usage` |
-| Bad config | `ORDER_CURRENCY=USDD` | USD | `unsupported currency`, status 500 on new orders |
+| Bad config | `DEFAULT_CURRENCY=INRR` | INR | `unsupported currency`, status 500 on transaction lists |
 
 The `service started` log line records the values of these four settings.
 
@@ -35,19 +42,24 @@ The `service started` log line records the values of these four settings.
 | Errors | `{"error_rate": 0.5}` | `database connection failed`, status 503 |
 | Memory leak | `{"leak_kb": 1024}` | rising `memory_mb`, `high memory usage` |
 
-These need `ADMIN_TOKEN` (in the cloud, from Secret Manager); without it the endpoint
-returns 404.
+These need `ADMIN_TOKEN`; without it the endpoint returns 404.
 ```bash
 curl -X POST localhost:8080/admin/chaos -H 'X-Chaos-Token: local-test' \
   -H 'Content-Type: application/json' -d '{"error_rate": 0.5}'
 curl -X DELETE localhost:8080/admin/chaos -H 'X-Chaos-Token: local-test'   # back to normal
 ```
-Failures only show when requests arrive on `/orders`.
+Failures only show when lookups arrive.
+
+## Names in Google Cloud
+| Thing | Name |
+|---|---|
+| Cloud Run service | `transactions` |
+| Runtime service account | `transactions-runtime` |
+| Secret that holds `ADMIN_TOKEN` | `transactions-admin-token` |
+
+Run it with at most one instance, because a switch only changes the instance that receives
+it.
 
 ## Rule for NightWatch: do not let it see the answer
 The app's own logs never mention chaos, and no service setting is named after it. The
-telemetry layer (Phase 1, item 3) must also keep calls to `/admin/chaos`, which appear in
-Cloud Run's own request logs, away from the agents.
-
-In the cloud, `ADMIN_TOKEN` comes from Secret Manager. Give the secret a neutral name too,
-such as `orders-admin-token`, because the name is visible in the service's settings.
+telemetry layer also removes calls to `/admin/chaos` from Cloud Run's request logs.

@@ -9,17 +9,18 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from services.orders.cache import QueryCache
-from services.orders.main import create_app, memory_mb
+from services.transactions.cache import QueryCache
+from services.transactions.main import create_app, memory_mb
 from tests.log_collector import Collector
 
 ROOT = Path(__file__).resolve().parent.parent
-ORDER = {"item": "keyboard", "quantity": 2, "unit_price": 25.5}
+LIST = "/customers/cust-001/transactions"
+TRANSFER = "/transfers/TRF-1001"
 TOKEN = {"X-Chaos-Token": "test-token"}
 SETTINGS = [
     "K_SERVICE",
     "K_REVISION",
-    "ORDER_CURRENCY",
+    "DEFAULT_CURRENCY",
     "DB_POOL_SIZE",
     "DB_TIMEOUT_MS",
     "QUERY_CACHE_MAX_ENTRIES",
@@ -34,7 +35,7 @@ def send_at_once(client, count):
     async def run():
         transport = httpx2.ASGITransport(app=client.app)
         async with httpx2.AsyncClient(transport=transport, base_url="http://test") as session:
-            return await asyncio.gather(*(session.get("/orders") for _ in range(count)))
+            return await asyncio.gather(*(session.get(LIST) for _ in range(count)))
 
     return asyncio.run(run())
 
@@ -50,39 +51,46 @@ def make_app(monkeypatch):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         client = TestClient(create_app())
-        logging.getLogger("orders").addHandler(collector)
+        logging.getLogger("transactions").addHandler(collector)
         return client, collector
 
     yield build
-    logging.getLogger("orders").removeHandler(collector)
+    logging.getLogger("transactions").removeHandler(collector)
 
 
-def test_create_and_read_order(make_app):
+def test_recent_transactions_and_transfer_status(make_app):
     client, _ = make_app()
-    created = client.post("/orders", json=ORDER)
-    assert created.status_code == 201
-    assert created.json()["total"] == 51.0
-    assert client.get(f"/orders/{created.json()['id']}").json() == created.json()
-    assert client.get("/orders").json() == [created.json()]
+    listed = client.get(LIST).json()
+    assert listed["currency"] == "INR"
+    assert listed["transactions"][0]["transfer_id"] == "TRF-1001"
+    assert client.get(TRANSFER).json()["status"] == "pending"
 
 
-def test_missing_order_and_invalid_input(make_app):
+def test_unknown_customer_and_transfer(make_app):
     client, _ = make_app()
-    assert client.get("/orders/nope").status_code == 404
-    assert client.post("/orders", json={**ORDER, "quantity": 0}).status_code == 422
+    assert client.get("/customers/cust-999/transactions").status_code == 404
+    assert client.get("/transfers/TRF-9999").status_code == 404
 
 
 def test_request_log_has_the_fields_nightwatch_needs(make_app):
-    client, logs = make_app(K_REVISION="orders-00002")
-    client.post("/orders", json=ORDER)
+    client, logs = make_app(K_REVISION="transactions-00002")
+    client.get(LIST)
     entry = logs.entries("request finished")[0]
     assert entry["severity"] == "INFO"
-    assert entry["revision"] == "orders-00002"
-    assert entry["status"] == 201
-    assert entry["path"] == "/orders"
+    assert entry["revision"] == "transactions-00002"
+    assert entry["status"] == 200
+    assert entry["path"] == "/customers/{customer_id}/transactions"
     assert entry["latency_ms"] >= 0
     assert entry["memory_mb"] > 0
     assert entry["request_id"]
+
+
+def test_logs_never_contain_customer_or_transfer_ids(make_app):
+    client, logs = make_app()
+    client.get(LIST)
+    client.get(TRANSFER)
+    client.get("/no/such/cust-001")
+    assert not [line for line in logs.lines if "cust-" in line or "TRF-" in line]
 
 
 def test_healthy_service_logs_no_warnings_under_load(make_app):
@@ -103,7 +111,7 @@ def test_small_pool_makes_requests_slow_under_load(make_app):
 
 def test_short_timeout_causes_errors(make_app):
     client, logs = make_app(DB_TIMEOUT_MS="1")
-    assert client.get("/orders").status_code == 503
+    assert client.get(LIST).status_code == 503
     entry = logs.entries("database query timed out")[0]
     assert entry["error_type"] == "QueryTimeout"
     assert entry["timeout_ms"] == 1
@@ -147,27 +155,27 @@ def test_impossible_settings_stop_the_service_starting(make_app, name, value):
 def test_runtime_slow_switch(make_app):
     client, logs = make_app(ADMIN_TOKEN="test-token")
     client.post("/admin/chaos", json={"slow_ms": 600}, headers=TOKEN)
-    client.get("/orders")
+    client.get(LIST)
     assert logs.entries("request finished")[0]["latency_ms"] >= 600
-    assert logs.entries("slow database query")[0]["dependency"] == "orders-db"
+    assert logs.entries("slow database query")[0]["dependency"] == "transactions-db"
 
 
 def test_runtime_error_switch(make_app):
     client, logs = make_app(ADMIN_TOKEN="test-token")
     client.post("/admin/chaos", json={"error_rate": 1}, headers=TOKEN)
-    assert client.get("/orders").status_code == 503
+    assert client.get(LIST).status_code == 503
     assert logs.entries("database connection failed")[0]["error_type"] == "ConnectionError"
     assert logs.entries("request finished")[0]["severity"] == "ERROR"
     assert client.get("/health").status_code == 200
 
 
-def test_bad_config_breaks_only_order_creation(make_app):
-    client, logs = make_app(ORDER_CURRENCY="USDD")
-    assert client.post("/orders", json=ORDER).status_code == 500
-    assert client.get("/orders").status_code == 200
+def test_bad_currency_breaks_only_transaction_lists(make_app):
+    client, logs = make_app(DEFAULT_CURRENCY="INRR")
+    assert client.get(LIST).status_code == 500
+    assert client.get(TRANSFER).status_code == 200
     errors = [e for e in logs.entries() if e.get("error_type") == "ConfigError"]
-    assert errors[0]["setting"] == "ORDER_CURRENCY"
-    assert "USDD" in errors[0]["message"]
+    assert errors[0]["setting"] == "DEFAULT_CURRENCY"
+    assert "INRR" in errors[0]["message"]
 
 
 def test_runtime_leak_grows_memory_and_warns(make_app):
@@ -175,7 +183,7 @@ def test_runtime_leak_grows_memory_and_warns(make_app):
     client.post("/admin/chaos", json={"leak_kb": 10240}, headers=TOKEN)
     before = memory_mb()
     for _ in range(5):
-        client.get("/orders")
+        client.get(LIST)
     assert memory_mb() - before > 40  # 5 requests x 10 MB
     assert logs.entries("high memory usage")
     assert client.delete("/admin/chaos", headers=TOKEN).json()["leaked_kb"] == 0
@@ -199,16 +207,16 @@ def test_chaos_endpoint_rejects_wrong_token_and_bad_values(make_app):
 def test_chaos_switches_change_and_reset_at_runtime(make_app):
     client, _ = make_app(ADMIN_TOKEN="test-token")
     client.post("/admin/chaos", json={"error_rate": 1}, headers=TOKEN)
-    assert client.get("/orders").status_code == 503
+    assert client.get(LIST).status_code == 503
     client.delete("/admin/chaos", headers=TOKEN)
-    assert client.get("/orders").status_code == 200
+    assert client.get(LIST).status_code == 200
 
 
 def test_startup_settings_cannot_switch_on_failures(make_app, monkeypatch):
     """Only the admin endpoint can. Settings are visible to the "what changed?" agent."""
     monkeypatch.setenv("CHAOS_ERROR_RATE", "1")
     client, _ = make_app()
-    assert client.get("/orders").status_code == 200
+    assert client.get(LIST).status_code == 200
 
 
 def test_logs_never_give_away_the_chaos_lab(make_app):
@@ -219,7 +227,7 @@ def test_logs_never_give_away_the_chaos_lab(make_app):
         json={"slow_ms": 1, "error_rate": 1, "leak_kb": 1},
         headers=TOKEN,
     )
-    client.get("/orders")
+    client.get(LIST)
     client.delete("/admin/chaos", headers=TOKEN)
     assert logs.lines
     assert not [line for line in logs.lines if "chaos" in line.lower()]
@@ -232,8 +240,8 @@ def test_unexpected_crash_is_logged_with_stack_trace(make_app, monkeypatch):
     def crash(_):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("services.orders.chaos.Chaos.leak_memory", crash)
-    assert client.get("/orders").status_code == 500
+    monkeypatch.setattr("services.transactions.chaos.Chaos.leak_memory", crash)
+    assert client.get(LIST).status_code == 500
     entry = logs.entries("unhandled exception")[0]
     assert entry["error_type"] == "RuntimeError"
     assert "boom" in entry["stack_trace"]
@@ -241,6 +249,6 @@ def test_unexpected_crash_is_logged_with_stack_trace(make_app, monkeypatch):
 
 def test_docker_requirements_match_pyproject():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    lines = (ROOT / "services/orders/requirements.txt").read_text().splitlines()
+    lines = (ROOT / "services/transactions/requirements.txt").read_text().splitlines()
     pinned = [line for line in lines if line and not line.startswith("#")]
-    assert pinned == pyproject["project"]["optional-dependencies"]["orders"]
+    assert pinned == pyproject["project"]["optional-dependencies"]["transactions"]

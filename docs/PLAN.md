@@ -26,11 +26,13 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
 ## Phase 1: foundation + single agent
 
 **Claude builds** (Sonnet)
-1. `services/orders/`: small FastAPI "orders" API with chaos switches (slow, errors,
-   bad config, memory leak), structured JSON logs, and a Dockerfile.
+1. `services/transactions/`: small FastAPI banking "transactions" API (recent transactions,
+   transfer status; fake data only) with chaos switches (slow, errors, bad config, memory
+   leak), structured JSON logs, and a Dockerfile.
 2. `services/supportloop/`: a thin wrapper that adds chaos switches and AI metrics
-   (tokens, cost, latency, retrieval score) to SupportLoop. Until SupportLoop is checked,
-   use a small stand-in with the same interface.
+   (tokens, cost, latency, retrieval score) to SupportLoop, a banking support chatbot that
+   calls `transactions` for account questions. Until SupportLoop is checked, use a small
+   stand-in with the same interface.
 3. `nightwatch/common/telemetry.py`: the logs/metrics/deploys interface, with `local` and
    `gcp` backends.
    - Must hide the chaos lab from the agents. Add a test that fails if `/admin/chaos` or
@@ -47,7 +49,9 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
 
 **Alphin deploys** (Claude explains each command)
 - Run `infra/01_setup_project.sh` (project, budget alert, APIs, read-only service account).
-- Build the `orders` image, push it to Artifact Registry, deploy it to Cloud Run.
+- Build the `transactions` image, push it to Artifact Registry, deploy it to Cloud Run as
+  service `transactions`, with runtime service account `transactions-runtime` and
+  `ADMIN_TOKEN` from the secret `transactions-admin-token`.
 - Create a log-based metric + an alert policy that sends to a Pub/Sub topic.
 
 **CHECKPOINT 1:** you trigger a chaos switch on Cloud Run and see the alert land in

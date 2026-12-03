@@ -1,7 +1,7 @@
 import json
 import logging
 
-from services.orders.json_logging import JsonFormatter
+from services.transactions.json_logging import JsonFormatter
 
 
 class Collector(logging.Handler):

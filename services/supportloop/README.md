@@ -1,16 +1,21 @@
 # supportloop (stand-in)
 
-A support chatbot NightWatch watches. It finds help articles, then "asks a model" to answer.
+A banking support chatbot NightWatch watches. It finds help articles, then "asks a model" to
+answer. For questions about the customer's own account ("where is my transfer?", "why was I
+charged twice?") it first asks the [transactions service](../transactions/README.md). The
+bank, the articles and the account data are all made up.
 
 **This is a stand-in, not the real SupportLoop.** The search is word matching, the model is
 a fake that runs in-process, and the model names and prices are invented. It needs no API
 key and costs nothing. Its token, cost and latency numbers are simulated.
 
-- `standin.py`: the pretend app. To plug in the real one, provide `search()`, `generate()`
-  and `get_prompt()`.
+- `standin.py`: the pretend app. To plug in the real one, provide `search()`, `generate()`,
+  `get_prompt()` and `account_lookup_needed()`.
+- `transactions_client.py`: the call to the transactions service.
 - `wrapper.py`: the thin layer that adds failure switches and AI metrics.
 
 ## Run it locally (from the repo root)
+Start the transactions service on port 8080 first (see its README), then:
 ```bash
 source .venv/bin/activate
 ADMIN_TOKEN=local-test uvicorn services.supportloop.main:app --port 8081 --no-access-log
@@ -18,13 +23,14 @@ ADMIN_TOKEN=local-test uvicorn services.supportloop.main:app --port 8081 --no-ac
 In a second terminal:
 ```bash
 curl -X POST localhost:8081/chat -H 'Content-Type: application/json' \
-  -d '{"question":"How do I reset my password?"}'
+  -d '{"question":"Why was I charged twice?","customer_id":"cust-002"}'
 ```
 
 ## AI metrics in the logs
 | Log message | Fields |
 |---|---|
 | `documents retrieved` | `retrieval_score`, `documents_used`, `search_index`, `retrieval_latency_ms` |
+| `transactions call finished` | `transactions_latency_ms` |
 | `llm call finished` | `input_tokens`, `output_tokens`, `cost_usd`, `llm_latency_ms`, `model`, `prompt_version` |
 
 ## Failures
@@ -36,6 +42,7 @@ curl -X POST localhost:8081/chat -H 'Content-Type: application/json' \
 | Made-up answers | `PROMPT_VERSION=v2` | v1 | only `prompt_version` changes (see below) |
 | Poor retrieval | `SEARCH_INDEX=support-v1` | support-v3 | `low retrieval score` |
 | Provider timeouts | `LLM_TIMEOUT_MS=100` | 10000 | `llm request timed out`, status 504 (some requests) |
+| Account lookups fail | `TRANSACTIONS_URL` pointing nowhere, or `TRANSACTIONS_TIMEOUT_MS=20` | 3000 ms | `transactions request failed` / `timed out`, status 502 / 504 |
 | Bad config | a name that does not exist, e.g. `LLM_MODEL=standin-smal` | | `... not found`, status 500 |
 
 Made-up answers raise no error and no warning. Catching them needs the known-answer check
@@ -50,4 +57,4 @@ planned for Phase 2.
 | Cost spike | `{"history_tokens": 5000}` | higher `input_tokens` and `cost_usd` |
 
 Send them to `/admin/chaos` with the `X-Chaos-Token` header, the same way as for the
-[orders service](../orders/README.md). `DELETE /admin/chaos` turns everything off.
+[transactions service](../transactions/README.md). `DELETE /admin/chaos` turns everything off.

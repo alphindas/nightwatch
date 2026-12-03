@@ -3,7 +3,7 @@
 import os
 from dataclasses import dataclass
 
-SUPPORTED_CURRENCIES = ("USD", "EUR", "GBP", "INR")
+SUPPORTED_CURRENCIES = ("INR", "USD", "EUR", "GBP")
 
 
 @dataclass
@@ -12,7 +12,7 @@ class Config:
     service: str
     revision: str
     # Real app settings. A wrong value in one of these is a "bad deploy" failure.
-    order_currency: str
+    default_currency: str  # account summaries are shown in this currency
     db_pool_size: int  # database connections shared by all requests
     db_timeout_ms: int  # a query taking longer than this is given up
     query_cache_max_entries: int  # 0 means no limit
@@ -31,9 +31,9 @@ def read_number(name: str, default: int, lowest: int) -> int:
 
 def load_config() -> Config:
     return Config(
-        service=os.getenv("K_SERVICE", "orders"),
+        service=os.getenv("K_SERVICE", "transactions"),
         revision=os.getenv("K_REVISION", "local"),
-        order_currency=os.getenv("ORDER_CURRENCY", "USD"),
+        default_currency=os.getenv("DEFAULT_CURRENCY", "INR"),
         db_pool_size=read_number("DB_POOL_SIZE", 10, lowest=1),
         db_timeout_ms=read_number("DB_TIMEOUT_MS", 5000, lowest=1),
         query_cache_max_entries=read_number("QUERY_CACHE_MAX_ENTRIES", 50, lowest=0),

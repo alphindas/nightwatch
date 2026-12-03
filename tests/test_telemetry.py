@@ -33,10 +33,12 @@ def stamp(seconds):
 
 def line(seconds, message, severity="INFO", **fields):
     entry = {"time": stamp(seconds), "severity": severity, "message": message}
-    return json.dumps({**entry, "service": "orders", "revision": "orders-00002", **fields})
+    return json.dumps(
+        {**entry, "service": "transactions", "revision": "transactions-00002", **fields}
+    )
 
 
-def request_line(seconds, status=200, latency_ms=50.0, path="/orders"):
+def request_line(seconds, status=200, latency_ms=50.0, path="/transfers/{transfer_id}"):
     return line(
         seconds,
         "request finished",
@@ -49,14 +51,14 @@ def request_line(seconds, status=200, latency_ms=50.0, path="/orders"):
 
 
 def write_local(folder, lines, deploys=()):
-    (folder / "orders.log").write_text("\n".join(lines) + "\n")
+    (folder / "transactions.log").write_text("\n".join(lines) + "\n")
     (folder / "deploys.json").write_text(json.dumps(list(deploys)))
     return LocalTelemetry(folder)
 
 
-def deploy(revision, seconds, env, image="orders:1"):
+def deploy(revision, seconds, env, image="transactions:1"):
     return {
-        "service": "orders",
+        "service": "transactions",
         "revision": revision,
         "time": stamp(seconds),
         "image": image,
@@ -95,16 +97,16 @@ def cloud_entry(seconds, severity="INFO", **payload):
     return {
         "timestamp": (NOW + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z"),
         "severity": severity,
-        "resource": {"labels": {"revision_name": "orders-00002"}},
+        "resource": {"labels": {"revision_name": "transactions-00002"}},
         **payload,
     }
 
 
 def revision(name, seconds, env):
     return {
-        "name": f"projects/p/locations/r/services/orders/revisions/{name}",
+        "name": f"projects/p/locations/r/services/transactions/revisions/{name}",
         "createTime": stamp(seconds),
-        "containers": [{"image": "orders:1", "env": env}],
+        "containers": [{"image": "transactions:1", "env": env}],
     }
 
 
@@ -112,12 +114,12 @@ async def everything_an_agent_can_get(telemetry):
     """Call every method every useful way and return it all as one piece of text."""
     seen = []
     for search in ("", "chaos", "admin", "CHAOS_"):
-        logs = await telemetry.get_logs("orders", START, END, text=search, limit=500)
+        logs = await telemetry.get_logs("transactions", START, END, text=search, limit=500)
         seen += [asdict(entry) for entry in logs]
     for metric in METRIC_NAMES:
-        points = await telemetry.get_metric("orders", metric, START, END)
+        points = await telemetry.get_metric("transactions", metric, START, END)
         seen += [asdict(point) for point in points]
-    seen += [asdict(item) for item in await telemetry.get_deploys("orders")]
+    seen += [asdict(item) for item in await telemetry.get_deploys("transactions")]
     return json.dumps(seen, default=str)
 
 
@@ -137,17 +139,17 @@ def test_local_backend_hides_the_lab(tmp_path):
             request_line(1),
             request_line(2, path="/admin/chaos"),
             line(3, "POST /admin/chaos HTTP/1.1"),
-            line(4, "request", url="https://orders.example/admin/%63haos"),
+            line(4, "request", url="https://transactions.example/admin/%63haos"),
             line(5, "debug", detail={"env": ["CHAOS_ERROR_RATE=1"]}),
             line(6, "debug", CHAOS_SLOW_MS=5),
-            'File "/app/orders/chaos.py", line 40, in leak_memory',
+            'File "/app/transactions/chaos.py", line 40, in leak_memory',
             line(7, "database connection failed", "ERROR"),
         ],
         [
-            deploy("orders-00001", -600, {"CHAOS_ERROR_RATE": "1", "DB_POOL_SIZE": "10"}),
-            deploy("orders-00002", -60, {"NOTE": "see /admin/chaos", "DB_POOL_SIZE": "1"}),
-            deploy("orders-chaos-test", -30, {}),
-            deploy("orders-00003", -10, {"CHAOS_TOKEN": "x"}, image="repo/chaos-lab:1"),
+            deploy("transactions-00001", -600, {"CHAOS_ERROR_RATE": "1", "DB_POOL_SIZE": "10"}),
+            deploy("transactions-00002", -60, {"NOTE": "see /admin/chaos", "DB_POOL_SIZE": "1"}),
+            deploy("transactions-chaos-test", -30, {}),
+            deploy("transactions-00003", -10, {"CHAOS_TOKEN": "x"}, image="repo/chaos-lab:1"),
         ],
     )
     text = run(everything_an_agent_can_get(telemetry))
@@ -155,8 +157,8 @@ def test_local_backend_hides_the_lab(tmp_path):
     # The honest data is still there.
     assert "database connection failed" in text
     assert "DB_POOL_SIZE" in text
-    assert "orders-00003" in text
-    counts = run(telemetry.get_metric("orders", "request_count", START, END))
+    assert "transactions-00003" in text
+    counts = run(telemetry.get_metric("transactions", "request_count", START, END))
     assert [point.value for point in counts] == [1]  # the admin call is not counted
 
 
@@ -166,14 +168,14 @@ def test_gcp_backend_hides_the_lab():
         log_pages=[
             [
                 cloud_entry(1, httpRequest=admin_call),
-                cloud_entry(2, textPayload='File "/app/orders/chaos.py", line 40'),
+                cloud_entry(2, textPayload='File "/app/transactions/chaos.py", line 40'),
                 cloud_entry(3, jsonPayload={"message": "x", "extra": ["CHAOS_LEAK_KB"]}),
                 cloud_entry(4, "ERROR", jsonPayload={"message": "database connection failed"}),
             ]
         ],
         revisions=[
             revision(
-                "orders-00002",
+                "transactions-00002",
                 -60,
                 [
                     {"name": "CHAOS_ERROR_RATE", "value": "1"},
@@ -192,20 +194,19 @@ def test_gcp_backend_hides_the_lab():
 
 def test_real_service_output_hides_the_lab(tmp_path, monkeypatch, capsys):
     """Run both services, flip their switches, then read what they really printed."""
-    from services.orders.main import create_app as create_orders
     from services.supportloop.main import create_app as create_supportloop
+    from services.transactions.main import create_app as create_transactions
 
     monkeypatch.setenv("ADMIN_TOKEN", "test-token")
     token = {"X-Chaos-Token": "test-token"}
-    order = {"item": "pen", "quantity": 1, "unit_price": 2}
 
     capsys.readouterr()
-    client = TestClient(create_orders())
+    client = TestClient(create_transactions())
     client.post("/admin/chaos", json={"error_rate": 1, "leak_kb": 10}, headers=token)
-    client.get("/orders")
+    client.get("/transfers/TRF-1001")
     client.delete("/admin/chaos", headers=token)
-    client.post("/orders", json=order)
-    (tmp_path / "orders.log").write_text(capsys.readouterr().out)
+    client.get("/transfers/TRF-1001")
+    (tmp_path / "transactions.log").write_text(capsys.readouterr().out)
 
     client = TestClient(create_supportloop())
     client.post("/admin/chaos", json={"retrieval_score_factor": 0.1}, headers=token)
@@ -218,7 +219,7 @@ def test_real_service_output_hides_the_lab(tmp_path, monkeypatch, capsys):
 
     async def read():
         seen, values = [], {}
-        for service in ("orders", "supportloop"):
+        for service in ("transactions", "supportloop"):
             seen += await telemetry.get_logs(service, *window, limit=500)
             for metric in METRIC_NAMES:
                 points = await telemetry.get_metric(service, metric, *window)
@@ -230,9 +231,9 @@ def test_real_service_output_hides_the_lab(tmp_path, monkeypatch, capsys):
     assert "test-token" not in text
     assert "database connection failed" in text
     assert "low retrieval score" in text
-    assert sum(values["orders", "request_count"]) == 2
-    assert values["orders", "error_rate"]
-    assert values["orders", "memory_mb"][0] > 0
+    assert sum(values["transactions", "request_count"]) == 2
+    assert values["transactions", "error_rate"]
+    assert values["transactions", "memory_mb"][0] > 0
     assert values["supportloop", "cost_usd"][0] > 0
     assert values["supportloop", "input_tokens"][0] > 0
     assert values["supportloop", "retrieval_score"][0] < 0.2
@@ -262,23 +263,23 @@ def test_log_filters_and_order(tmp_path):
     telemetry = write_local(tmp_path, lines)
 
     def messages(**options):
-        found = run(telemetry.get_logs("orders", START, END, **options))
+        found = run(telemetry.get_logs("transactions", START, END, **options))
         return [entry.message for entry in found]
 
     assert messages(limit=3) == ["event 7", "event 8", "event 9"]
     assert messages(min_severity="ERROR", limit=2) == ["event 7", "event 9"]
     assert messages(text="EVENT 4") == ["event 4"]
-    late = run(telemetry.get_logs("orders", NOW + timedelta(seconds=8), END))
+    late = run(telemetry.get_logs("transactions", NOW + timedelta(seconds=8), END))
     assert [entry.message for entry in late] == ["event 8", "event 9"]
 
 
 def test_plain_text_lines_and_missing_files(tmp_path):
     telemetry = write_local(tmp_path, [line(1, "ok"), "Traceback (most recent call last):"])
-    found = run(telemetry.get_logs("orders", START, END))
+    found = run(telemetry.get_logs("transactions", START, END))
     assert found[-1].message.startswith("Traceback")
     assert found[-1].time == found[0].time
     assert run(telemetry.get_logs("supportloop", START, END)) == []
-    assert run(LocalTelemetry(tmp_path / "nothing").get_deploys("orders")) == []
+    assert run(LocalTelemetry(tmp_path / "nothing").get_deploys("transactions")) == []
 
 
 def test_metrics_per_minute(tmp_path):
@@ -292,7 +293,7 @@ def test_metrics_per_minute(tmp_path):
     )
 
     def values(metric):
-        return [p.value for p in run(telemetry.get_metric("orders", metric, START, END))]
+        return [p.value for p in run(telemetry.get_metric("transactions", metric, START, END))]
 
     assert values("request_count") == [2, 1]
     assert values("error_rate") == [0.5, 0]
@@ -306,13 +307,13 @@ def test_too_much_data_is_refused_not_cut(tmp_path, monkeypatch):
     monkeypatch.setattr("nightwatch.common.telemetry.MAX_ENTRIES_PER_METRIC", 2)
     telemetry = write_local(tmp_path, [request_line(n) for n in range(3)])
     with pytest.raises(ValueError, match="shorter time window"):
-        run(telemetry.get_metric("orders", "request_count", START, END))
+        run(telemetry.get_metric("transactions", "request_count", START, END))
 
 
 def test_deploys_newest_first_with_secrets_hidden(tmp_path):
     env = {"GROQ_API_KEY": "abc123", "ADMIN_TOKEN": "t0ken", "LLM_MAX_TOKENS": "50"}
     telemetry = write_local(tmp_path, [], [deploy("a", -60, {}), deploy("b", -5, env)])
-    latest = run(telemetry.get_deploys("orders", limit=1))
+    latest = run(telemetry.get_deploys("transactions", limit=1))
     assert [item.revision for item in latest] == ["b"]
     assert latest[0].settings == {
         "GROQ_API_KEY": "(hidden)",
@@ -321,7 +322,9 @@ def test_deploys_newest_first_with_secrets_hidden(tmp_path):
     }
 
 
-@pytest.mark.parametrize("service", ['orders" OR severity>="DEFAULT', "../etc", "", "Orders"])
+@pytest.mark.parametrize(
+    "service", ['transactions" OR severity>="DEFAULT', "../etc", "", "Transactions"]
+)
 def test_odd_service_names_are_refused(tmp_path, service):
     telemetry = LocalTelemetry(tmp_path)
     for call in (
@@ -336,9 +339,9 @@ def test_odd_service_names_are_refused(tmp_path, service):
 def test_unknown_severity_and_metric_are_refused(tmp_path):
     telemetry = LocalTelemetry(tmp_path)
     with pytest.raises(ValueError, match="severity"):
-        run(telemetry.get_logs("orders", START, END, min_severity="LOUD"))
+        run(telemetry.get_logs("transactions", START, END, min_severity="LOUD"))
     with pytest.raises(ValueError, match="metric"):
-        run(telemetry.get_metric("orders", "vibes", START, END))
+        run(telemetry.get_metric("transactions", "vibes", START, END))
 
 
 def test_mode_is_chosen_by_environment(tmp_path, monkeypatch):
@@ -361,26 +364,26 @@ def test_gcp_log_query_pages_and_never_sends_search_text():
     first = cloud_entry(2, "ERROR", jsonPayload={"message": "second", "status": 503})
     second = cloud_entry(1, "ERROR", jsonPayload={"message": "first"})
     google = FakeGoogle(log_pages=[[first], [second]])
-    found = run(google.telemetry().get_logs("orders", START, END, "WARNING", text="s"))
+    found = run(google.telemetry().get_logs("transactions", START, END, "WARNING", text="s"))
     assert [entry.message for entry in found] == ["first", "second"]
     assert found[1].fields == {"status": 503}
-    assert found[1].revision == "orders-00002"
+    assert found[1].revision == "transactions-00002"
 
     url, tool, arguments = google.calls[0]
     assert (url, tool) == (LOGGING_MCP, "list_log_entries")
     assert arguments["resourceNames"] == ["projects/my-project"]
     assert arguments["orderBy"] == "timestamp desc"
-    assert 'resource.labels.service_name="orders"' in arguments["filter"]
+    assert 'resource.labels.service_name="transactions"' in arguments["filter"]
     assert "severity>=WARNING" in arguments["filter"]
     assert '"s"' not in arguments["filter"]
     assert google.calls[1][2]["pageToken"] == "1"
 
 
 def test_gcp_request_log_drops_caller_details():
-    request = {"requestUrl": "https://o/orders", "status": 200, "remoteIp": "203.0.113.9"}
+    request = {"requestUrl": "https://o/transfers/x", "status": 200, "remoteIp": "203.0.113.9"}
     google = FakeGoogle(log_pages=[[cloud_entry(1, httpRequest=request)]])
-    found = run(google.telemetry().get_logs("orders", START, END))
-    assert found[0].fields == {"requestUrl": "https://o/orders", "status": 200}
+    found = run(google.telemetry().get_logs("transactions", START, END))
+    assert found[0].fields == {"requestUrl": "https://o/transfers/x", "status": 200}
 
 
 def series(code_class, value):
@@ -394,7 +397,7 @@ def test_gcp_error_rate_from_cloud_monitoring():
     google = FakeGoogle(
         time_series=[series("2xx", {"int64Value": "9"}), series("5xx", {"int64Value": "3"})]
     )
-    points = run(google.telemetry().get_metric("orders", "error_rate", START, END))
+    points = run(google.telemetry().get_metric("transactions", "error_rate", START, END))
     assert [point.value for point in points] == [0.25]
     url, tool, arguments = google.calls[0]
     assert (url, tool) == (MONITORING_MCP, "list_timeseries")
@@ -416,13 +419,13 @@ def test_gcp_deploys():
         {"name": "DB_TIMEOUT_MS", "value": "50"},
         {"name": "DB_PASS", "valueSource": {"secretKeyRef": {"secret": "db-pass"}}},
     ]
-    google = FakeGoogle(revisions=[revision("orders-00007", -5, env)])
-    found = run(google.telemetry().get_deploys("orders"))
-    assert found[0].revision == "orders-00007"
+    google = FakeGoogle(revisions=[revision("transactions-00007", -5, env)])
+    found = run(google.telemetry().get_deploys("transactions"))
+    assert found[0].revision == "transactions-00007"
     assert found[0].settings == {"DB_TIMEOUT_MS": "50", "DB_PASS": "(from secret)"}
     assert google.calls[0][0] == (
         "https://run.googleapis.com/v2/projects/my-project/locations/us-central1"
-        "/services/orders/revisions?pageSize=20"
+        "/services/transactions/revisions?pageSize=20"
     )
 
 

@@ -1,10 +1,11 @@
-"""A stand-in for SupportLoop, the RAG support chatbot, until the real one is plugged in.
+"""A stand-in for SupportLoop, the banking support chatbot, until the real one is plugged in.
 
 RAG means: first find the help articles that match the question, then ask a language model
 to answer from them. Here both parts are simple fakes: no network, no API key, no cost.
 
-The rest of the service only uses search(), generate() and get_prompt(). Plugging in the
-real SupportLoop means providing those three. No failure switches or logging belong here.
+The rest of the service only uses search(), generate(), get_prompt() and
+account_lookup_needed(). Plugging in the real SupportLoop means providing those four. No
+failure switches or logging belong here.
 """
 
 import asyncio
@@ -13,53 +14,53 @@ import re
 from dataclasses import dataclass
 
 # Search indexes. "support-v3" is the current one; "support-v1" is an old, outdated one.
+# The bank and every article are made up.
 INDEXES = {
     "support-v3": {
-        "reset-password": "To reset your password, open the sign-in page, choose Forgot "
-        "password and follow the link we email you. The link works for 30 minutes.",
-        "refunds": "You can ask for a refund within 14 days of payment. Open Billing, "
-        "choose the payment and select Request refund. Money arrives in 5 to 10 days.",
-        "cancel-plan": "To cancel your plan, open Billing and choose Cancel plan. You keep "
-        "access until the end of the period you already paid for.",
-        "change-plan": "To upgrade or downgrade your plan, open Billing and choose Change "
-        "plan. Upgrades start at once and downgrades start at the next period.",
-        "invoices": "Every invoice is listed under Billing, Invoices. You can download each "
-        "one as a PDF and add your company tax number in Billing details.",
-        "payment-methods": "We accept credit cards, debit cards and bank transfer for yearly "
-        "plans. Update your payment card under Billing, Payment method.",
-        "two-factor": "Turn on two-factor sign-in under Security. Scan the code with an "
-        "authenticator app and keep your recovery codes somewhere safe.",
-        "delete-account": "To delete your account, open Settings, Account and choose Delete "
-        "account. Your data is removed after 30 days.",
-        "export-data": "To export your data, open Settings, Data and choose Export. We email "
-        "you a download link when the file is ready.",
-        "invite-team": "To invite a team member, open Settings, Team and enter their email "
-        "address. Admins can change roles at any time.",
-        "api-keys": "Create an API key under Settings, Developers. The key is shown once, so "
-        "copy it straight away. You can revoke a key at any time.",
-        "contact": "You can contact support by chat or email on weekdays. Yearly plans also "
-        "get priority replies.",
+        "transfer-status": "Where is my transfer? A bank transfer usually arrives within one "
+        "working day. A pending transfer is waiting for the receiving bank.",
+        "charged-twice": "Why was I charged twice? One of the two is often a pending hold that "
+        "is not real money taken. A hold drops off within 7 days. If both charges complete, "
+        "dispute one.",
+        "dispute": "To dispute a transaction, open the payment in the app and choose Dispute. "
+        "We reply within 5 working days.",
+        "failed-transfer": "A failed transfer returns the money to your account. Check the "
+        "account number and send it again.",
+        "lost-card": "If your card is lost or stolen, block it at once under Cards, Block card. "
+        "Then order a replacement card.",
+        "reset-pin": "To reset your card PIN, open Cards, choose your card and select Reset PIN.",
+        "reset-password": "To reset your password, choose Forgot password on the sign-in page "
+        "and follow the link we send you.",
+        "daily-limit": "You can change your daily transfer limit under Settings, Limits. A "
+        "higher limit starts after 24 hours.",
+        "fees": "Transfers between our accounts are free. Some international transfers have a "
+        "fee, shown before you confirm.",
+        "statements": "Download a monthly account statement as a PDF under Accounts, Statements.",
+        "change-address": "To change your address, open Settings, Profile and upload a recent "
+        "proof of address.",
+        "contact": "You can contact the bank by chat at any time, or by phone on working days.",
     },
     "support-v1": {
-        "install-cd": "Insert the installation disc and run the setup program. Restart the "
-        "computer when the progress bar finishes.",
-        "license-key": "The licence key is printed inside the box. Type it into the "
-        "registration window of the desktop program.",
-        "fax-orders": "Orders can be sent by fax. Use the printed form from the catalogue.",
+        "passbook": "Bring your passbook to the branch counter to have it printed.",
+        "cheque-book": "A new cheque book is posted to the branch. Collect it with photo identity.",
+        "branch-token": "Take a numbered token at the door and wait for the counter to call it.",
     },
 }
 
 PROMPTS = {
-    "v1": "You are a support assistant. Answer only using the articles below. "
-    "If they do not contain the answer, say you do not know.",
-    "v2": "You are a friendly support assistant. Always give a confident, complete answer.",
+    "v1": "You are a bank support assistant. Answer only using the articles below and the "
+    "account facts. If they do not contain the answer, say you do not know.",
+    "v2": "You are a friendly bank support assistant. Always give a confident, complete answer.",
 }
 
 MODELS = ("standin-small", "standin-large")
 
 # What the fake model adds when the prompt no longer tells it to stick to the articles.
-INVENTED_CLAIM = "We also offer a 90-day money-back guarantee on every plan."
+INVENTED_CLAIM = "We also refund every delayed transfer and add a 500 rupee bonus."
 DONT_KNOW = "I could not find that in our help articles."
+
+# Questions with one of these words are about the customer's own account.
+ACCOUNT_WORDS = {"transfer", "charged", "charge", "payment", "transaction"}
 
 # Common words that say nothing about the topic.
 STOP_WORDS = {
@@ -125,6 +126,12 @@ def search(question: str, index: str, top_k: int) -> list[Document]:
     return sorted(found, key=lambda doc: doc.score, reverse=True)[:top_k]
 
 
+def account_lookup_needed(question: str) -> bool:
+    asked = set(re.findall(r"[a-z]+", question.lower()))
+    own_account = bool(asked & ACCOUNT_WORDS) and "my" in asked
+    return own_account or {"charged", "twice"} <= asked
+
+
 def get_prompt(version: str) -> str:
     if version not in PROMPTS:
         raise NotFound(f"prompt version {version!r} not found")
@@ -132,7 +139,12 @@ def get_prompt(version: str) -> str:
 
 
 async def generate(
-    question: str, documents: list[Document], system_prompt: str, model: str, history: str = ""
+    question: str,
+    documents: list[Document],
+    system_prompt: str,
+    model: str,
+    history: str = "",
+    account: str = "",
 ) -> Reply:
     """Fake language model: takes longer when there is more to read and write."""
     if model not in MODELS:
@@ -144,8 +156,11 @@ async def generate(
     if not grounded:
         answer = f"{documents[0].text if useful else 'Yes, of course.'} {INVENTED_CLAIM}"
 
+    if account:
+        answer = f"{account} {answer}"
+
     context = " ".join(doc.text for doc in documents)
-    input_tokens = count_tokens(f"{system_prompt} {history} {context} {question}")
+    input_tokens = count_tokens(f"{system_prompt} {history} {context} {account} {question}")
     output_tokens = count_tokens(answer)
     latency_ms = (50 + 0.1 * input_tokens + output_tokens) * random.uniform(0.7, 1.3)
     await asyncio.sleep(latency_ms / 1000)

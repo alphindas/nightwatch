@@ -30,7 +30,7 @@ def setup_logging() -> None:
     handler.setFormatter(JsonFormatter())
 
     # Send our logs and the web server's own logs through the same JSON handler.
-    for name in ("orders", "uvicorn", "uvicorn.error"):
+    for name in ("transactions", "uvicorn", "uvicorn.error"):
         logger = logging.getLogger(name)
         logger.handlers = [handler]
         logger.setLevel(logging.INFO)

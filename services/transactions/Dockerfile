@@ -9,11 +9,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY *.py ./orders/
+COPY *.py ./transactions/
 
 # Do not run as root.
 RUN useradd --create-home appuser
 USER appuser
 
 # Cloud Run sets PORT. "exec" makes uvicorn receive the shutdown signal directly.
-CMD ["sh", "-c", "exec uvicorn orders.main:app --host 0.0.0.0 --port \"$PORT\" --no-access-log"]
+CMD ["sh", "-c", "exec uvicorn transactions.main:app --host 0.0.0.0 --port \"$PORT\" --no-access-log"]

@@ -3,6 +3,7 @@ import logging
 import tomllib
 from pathlib import Path
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,6 +23,8 @@ SETTINGS = [
     "PROMPT_VERSION",
     "RETRIEVAL_TOP_K",
     "SEARCH_INDEX",
+    "TRANSACTIONS_URL",
+    "TRANSACTIONS_TIMEOUT_MS",
     "ADMIN_TOKEN",
 ]
 
@@ -77,11 +80,13 @@ def test_cost_formula():
 @pytest.mark.parametrize(
     "question",
     [
-        "How can I get a refund?",
-        "How do I cancel my plan?",
-        "Where is my invoice?",
-        "How do I export my data?",
-        "How do I create an API key?",
+        "Where is my transfer?",
+        "Why was I charged twice?",
+        "I lost my card, what do I do?",
+        "How do I reset my card PIN?",
+        "Where can I download my statement?",
+        "What fees do you charge for transfers?",
+        "How do I change my daily limit?",
     ],
 )
 def test_normal_questions_raise_no_warnings(make_app, question):
@@ -179,6 +184,91 @@ def test_chaos_endpoint_is_protected(make_app):
     assert bad.status_code == 422
 
 
+def bank_app(make_app, monkeypatch, transactions_env=None, **env):
+    """SupportLoop wired to a real transactions app, without a network."""
+    from services.transactions.main import create_app as create_transactions
+
+    for name in ("DB_TIMEOUT_MS", "DEFAULT_CURRENCY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in (transactions_env or {}).items():
+        monkeypatch.setenv(name, value)
+    transport = httpx2.ASGITransport(app=create_transactions())
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    client = TestClient(create_app(transactions_transport=transport))
+    _, logs = make_app()  # attaches the log collector
+    return client, logs
+
+
+def chat(client, question, **ids):
+    return client.post("/chat", json={"question": question, **ids})
+
+
+def test_answers_where_is_my_transfer(make_app, monkeypatch):
+    client, logs = bank_app(make_app, monkeypatch)
+    response = chat(client, "Where is my transfer?", transfer_id="TRF-1001")
+    assert "Transfer TRF-1001 of 2500.00 INR is pending" in response.json()["answer"]
+    assert logs.entries("transactions call finished")
+
+
+def test_answers_why_was_i_charged_twice(make_app, monkeypatch):
+    client, _ = bank_app(make_app, monkeypatch)
+    answer = chat(client, "Why was I charged twice?", customer_id="cust-002").json()["answer"]
+    assert "pending hold" in answer
+    assert answer.count("499.00 INR") == 2
+
+
+def test_general_questions_do_not_call_the_transactions_service(make_app, monkeypatch):
+    client, logs = bank_app(make_app, monkeypatch)
+    chat(client, "How do I reset my password?", customer_id="cust-001")
+    assert not logs.entries("transactions call finished")
+
+
+@pytest.mark.parametrize(
+    "transactions_env, status, upstream",
+    [({"DB_TIMEOUT_MS": "1"}, 502, 503), ({"DEFAULT_CURRENCY": "INRR"}, 502, 500)],
+)
+def test_transactions_failure_shows_up_in_supportloop(
+    make_app, monkeypatch, transactions_env, status, upstream
+):
+    client, logs = bank_app(make_app, monkeypatch, transactions_env)
+    response = chat(client, "Why was I charged twice?", customer_id="cust-002")
+    assert response.status_code == status
+    error = logs.entries("transactions request failed")[0]
+    assert error["upstream_status"] == upstream
+    assert error["dependency"] == "transactions-api"
+
+
+def test_unreachable_transactions_service(make_app):
+    client, logs = make_app(TRANSACTIONS_URL="http://127.0.0.1:1")
+    assert chat(client, "Where is my transfer?", transfer_id="TRF-1001").status_code == 502
+    assert logs.entries("transactions request failed")[0]["error_type"] == "ConnectionError"
+
+
+def test_slow_transactions_service_times_out(make_app, monkeypatch):
+    client, logs = bank_app(make_app, monkeypatch, TRANSACTIONS_TIMEOUT_MS="1")
+    assert chat(client, "Where is my transfer?", transfer_id="TRF-1001").status_code == 504
+    assert logs.entries("transactions request timed out")[0]["timeout_ms"] == 1
+
+
+@pytest.mark.parametrize(
+    "ids", [{"customer_id": "../admin/chaos"}, {"transfer_id": "TRF-1001/../x"}]
+)
+def test_ids_that_could_change_the_url_are_refused(make_app, ids):
+    client, _ = make_app()
+    assert chat(client, "Where is my transfer?", **ids).status_code == 422
+
+
+def test_account_facts_are_not_logged(make_app, monkeypatch):
+    client, logs = bank_app(make_app, monkeypatch)
+    chat(client, "Why was I charged twice?", customer_id="cust-002")
+    assert not [
+        line
+        for line in logs.lines
+        if '"service": "supportloop"' in line and ("499" in line or "cust-002" in line)
+    ]
+
+
 def test_logs_hide_chaos_token_and_customer_text(make_app, capsys):
     client, logs = make_app(ADMIN_TOKEN="test-token")
     set_switch(client, llm_slow_ms=1, llm_error_rate=1, retrieval_score_factor=0)
@@ -199,6 +289,6 @@ def test_docker_requirements_match_pyproject():
 
 def test_both_services_log_in_the_same_format():
     """Each service has its own copy so it can be built alone. Keep them in step."""
-    orders = (ROOT / "services/orders/json_logging.py").read_text()
+    transactions = (ROOT / "services/transactions/json_logging.py").read_text()
     supportloop = (ROOT / "services/supportloop/json_logging.py").read_text()
-    assert supportloop == orders.replace('("orders", ', '("supportloop", ')
+    assert supportloop == transactions.replace('("transactions", ', '("supportloop", ')
