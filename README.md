@@ -32,4 +32,6 @@ _Not measured yet._
   they are lost on restart and not shared between instances.
 - Runtime chaos switches change one instance only, so the service must run with at most one
   instance during chaos tests.
+- `supportloop` is currently a stand-in, not the real SupportLoop: word-matching search and a
+  fake model with invented prices. Its token, cost and latency numbers are simulated.
 - The chaos failures are simpler and cleaner than real production failures.
