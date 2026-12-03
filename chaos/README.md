@@ -19,6 +19,23 @@ The data goes to `evals/results/runs/` (not committed). Nothing leaves this mach
 6. Checks that every piece of expected evidence is there and none of it was hidden by the
    lab filter. A run that fails this check is not scored.
 
+## Against Cloud Run (`--gcp`)
+```bash
+export TRANSACTIONS_URL=https://<your transactions address>
+export TRANSACTIONS_ADMIN_TOKEN=<value of the transactions-admin-token secret>
+export NIGHTWATCH_ID_TOKEN=$(gcloud auth print-identity-token)   # lasts one hour
+export GCP_PROJECT_ID=<project> GCP_REGION=<region>
+gcloud auth application-default login                           # to read logs and metrics
+python -m chaos.runner --gcp tx-memory-leak
+```
+- Only scenarios needing **no deploy** run: `tx-memory-leak`, and `sl-dependency-down` once
+  `supportloop` is deployed too (set `SUPPORTLOOP_URL`). The others are refused.
+- It breaks a live service on purpose, so it asks for a typed `yes`. It switches the failure
+  off again, even if something goes wrong. One run takes about five minutes.
+- `tx-memory-leak` needs `MEMORY_WARN_MB=120` on the deployed service (default 400), and at
+  most one instance.
+- **Never yet run against a real project.**
+
 ## The scenarios
 | Scenario | Break | Cause |
 |---|---|---|

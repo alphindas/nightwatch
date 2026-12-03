@@ -3,6 +3,7 @@ same traffic again, and keep what the services printed. Everything is on this ma
 
   python -m chaos.runner                      run and check every scenario
   python -m chaos.runner tx-bad-currency      run one
+  python -m chaos.runner --gcp tx-memory-leak against your Cloud Run services (see gcp.py)
 """
 
 import argparse
@@ -74,7 +75,7 @@ CALLS = {"transactions": TRANSACTION_CALLS, "supportloop": CHAT_CALLS}
 
 @dataclass
 class ScenarioRun:
-    data_dir: Path
+    data_dir: Path | None  # None in gcp mode, where the data stays in Google Cloud
     start: datetime
     break_time: datetime
     end: datetime  # also the moment the alert fires
@@ -159,10 +160,12 @@ class Service:
             self.process = None
 
 
-async def send_traffic(service: Service, load: Load) -> None:
+async def send_traffic(service, load: Load, headers=None, transport=None) -> None:
     """`concurrency` requests are in flight at once. Failed requests are expected."""
     gate = asyncio.Semaphore(load.concurrency)
-    async with httpx2.AsyncClient(base_url=service.url, timeout=60) as client:
+    async with httpx2.AsyncClient(
+        base_url=service.url, headers=headers, transport=transport, timeout=60
+    ) as client:
 
         async def one(method, path, body):
             async with gate:
@@ -303,7 +306,12 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("ids", nargs="*", help="scenario ids (default: all)")
     parser.add_argument("--out", default="evals/results/runs", help="where to keep the data")
+    parser.add_argument("--gcp", action="store_true", help="use the deployed Cloud Run services")
     arguments = parser.parse_args()
+    if arguments.gcp:
+        from . import gcp  # imported here because gcp.py imports this module
+
+        return await gcp.main(arguments.ids)
 
     batch = Path(arguments.out) / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     failed = 0
