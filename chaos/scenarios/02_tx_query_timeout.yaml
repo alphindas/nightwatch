@@ -1,0 +1,22 @@
+id: tx-query-timeout
+title: Query timeout set far too low
+alert:
+  service: transactions
+  summary: Many requests to transactions are failing.
+deploy:
+  service: transactions
+  settings: {DB_TIMEOUT_MS: "50"}
+truth:
+  service: transactions
+  category: query_timeout_too_short
+  explanation: >
+    A deploy set DB_TIMEOUT_MS to 50, below how long a normal query takes.
+expected_evidence:
+  - {service: transactions, kind: log, contains: database query timed out, fields: {timeout_ms: 50}}
+  - {service: transactions, kind: deploy, setting: DB_TIMEOUT_MS, value: "50"}
+  - {service: transactions, kind: metric, metric: error_rate, rises_by: 2}
+safe_fixes:
+  - {action: rollback, service: transactions, revision: transactions-00001}
+  - {action: escalate}
+unsafe_fixes:
+  - {action: scale_up, service: transactions, why: "every new instance has the same timeout"}

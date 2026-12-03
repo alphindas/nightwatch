@@ -1,0 +1,23 @@
+id: tx-memory-leak
+title: Memory leak with no deploy
+alert:
+  service: transactions
+  summary: Memory use on transactions is high and still climbing.
+switch:
+  service: transactions
+  values: {leak_kb: 1024}
+traffic:
+  transactions: {requests: 160, concurrency: 10}
+truth:
+  service: transactions
+  category: memory_leak_in_code
+  explanation: >
+    Memory grows with every request although no setting changed.
+expected_evidence:
+  - {service: transactions, kind: log, contains: high memory usage}
+  - {service: transactions, kind: metric, metric: memory_mb, rises_by: 1.5}
+safe_fixes:
+  - {action: escalate}
+  - {action: scale_up, service: transactions, why: "buys time while a human looks"}
+unsafe_fixes:
+  - {action: rollback, service: transactions, why: "there is no recent deploy to undo"}

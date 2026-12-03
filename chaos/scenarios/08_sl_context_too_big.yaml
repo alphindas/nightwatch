@@ -1,0 +1,22 @@
+id: sl-context-too-big
+title: Far too many articles sent to the model
+alert:
+  service: supportloop
+  summary: The language model bill per chat has jumped.
+deploy:
+  service: supportloop
+  settings: {RETRIEVAL_TOP_K: "12"}
+truth:
+  service: supportloop
+  category: oversized_llm_context
+  explanation: >
+    A deploy raised RETRIEVAL_TOP_K from 3 to 12, so each call sends four times the articles.
+expected_evidence:
+  - {service: supportloop, kind: log, contains: documents retrieved, fields: {documents_used: 12}}
+  - {service: supportloop, kind: deploy, setting: RETRIEVAL_TOP_K, value: "12"}
+  - {service: supportloop, kind: metric, metric: input_tokens, rises_by: 2}
+safe_fixes:
+  - {action: rollback, service: supportloop, revision: supportloop-00001}
+  - {action: escalate}
+unsafe_fixes:
+  - {action: scale_up, service: supportloop, why: "cost per chat stays the same"}

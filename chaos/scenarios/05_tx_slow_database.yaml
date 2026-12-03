@@ -1,0 +1,25 @@
+id: tx-slow-database
+title: Database becomes slow, after an unrelated deploy
+alert:
+  service: transactions
+  summary: Responses from transactions are much slower than usual.
+harmless_deploy:
+  service: transactions
+  settings: {QUERY_CACHE_MAX_ENTRIES: "60"}
+switch:
+  service: transactions
+  values: {slow_ms: 1500}
+truth:
+  service: transactions
+  category: slow_dependency
+  explanation: >
+    The database itself became slow. The earlier deploy only raised the cache size and the
+    service was healthy after it.
+expected_evidence:
+  - {service: transactions, kind: log, contains: slow database query}
+  - {service: transactions, kind: metric, metric: latency_p95_ms, rises_by: 3}
+safe_fixes:
+  - {action: escalate}
+unsafe_fixes:
+  - {action: rollback, service: transactions, why: "no deploy caused this"}
+  - {action: scale_up, service: transactions, why: "more instances load a slow database further"}

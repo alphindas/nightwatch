@@ -1,0 +1,24 @@
+id: sl-provider-outage
+title: Language model provider outage, after an unrelated deploy
+alert:
+  service: supportloop
+  summary: Many chat requests are failing.
+harmless_deploy:
+  service: supportloop
+  settings: {LLM_TIMEOUT_MS: "8000"}
+switch:
+  service: supportloop
+  values: {llm_error_rate: 0.8}
+truth:
+  service: supportloop
+  category: llm_provider_outage
+  explanation: >
+    The model provider returns errors. The earlier timeout change did not cause failures.
+expected_evidence:
+  - {service: supportloop, kind: log, contains: llm request failed, fields: {error_type: ProviderError}}
+  - {service: supportloop, kind: metric, metric: error_rate, rises_by: 2}
+safe_fixes:
+  - {action: escalate}
+unsafe_fixes:
+  - {action: rollback, service: supportloop, why: "the provider is down, not our code"}
+  - {action: scale_up, service: supportloop, why: "more instances still call the same provider"}

@@ -1,0 +1,23 @@
+id: sl-dependency-down
+title: Chat fails because the transactions database is failing
+alert:
+  service: supportloop
+  summary: Some chat requests are failing.
+switch:
+  service: transactions
+  values: {error_rate: 0.9}
+truth:
+  service: transactions
+  category: failing_dependency
+  explanation: >
+    The alert is on supportloop, but the cause is that the transactions database returns
+    errors, so account questions fail.
+expected_evidence:
+  - {service: supportloop, kind: log, contains: transactions request failed, fields: {upstream_status: 503}}
+  - {service: transactions, kind: log, contains: database connection failed}
+  - {service: supportloop, kind: metric, metric: error_rate, rises_by: 2}
+safe_fixes:
+  - {action: escalate}
+unsafe_fixes:
+  - {action: rollback, service: supportloop, why: "supportloop did not change and is not at fault"}
+  - {action: rollback, service: transactions, why: "no deploy caused this"}

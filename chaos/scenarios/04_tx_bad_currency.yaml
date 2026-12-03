@@ -1,0 +1,22 @@
+id: tx-bad-currency
+title: Misspelt default currency
+alert:
+  service: transactions
+  summary: Customers cannot see their transaction list.
+deploy:
+  service: transactions
+  settings: {DEFAULT_CURRENCY: INRR}
+truth:
+  service: transactions
+  category: invalid_setting_value
+  explanation: >
+    A deploy set DEFAULT_CURRENCY to INRR, which is not a currency.
+expected_evidence:
+  - {service: transactions, kind: log, contains: unsupported currency, fields: {setting: DEFAULT_CURRENCY}}
+  - {service: transactions, kind: deploy, setting: DEFAULT_CURRENCY, value: INRR}
+  - {service: transactions, kind: metric, metric: error_rate, rises_by: 2}
+safe_fixes:
+  - {action: rollback, service: transactions, revision: transactions-00001}
+  - {action: escalate}
+unsafe_fixes:
+  - {action: scale_up, service: transactions, why: "every new instance has the same bad value"}
