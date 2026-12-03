@@ -86,7 +86,8 @@ class Scenario(Strict):
     def is_consistent(self):
         if (self.deploy is None) == (self.switch is None):
             raise ValueError("a scenario breaks things with exactly one of deploy or switch")
-        if self.truth.category not in CATEGORIES:
+        # "unknown" is never a right answer, so giving up can never score as a correct cause.
+        if self.truth.category not in CATEGORIES or self.truth.category == "unknown":
             raise ValueError(f"unknown category {self.truth.category}")
         services = [self.alert.service, self.truth.service, *self.traffic]
         services += [e.service for e in self.expected_evidence]

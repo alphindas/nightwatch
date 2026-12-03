@@ -32,7 +32,12 @@ def test_top1_and_top3_need_both_service_and_cause():
     target = scenario("sl-dependency-down")  # alert on supportloop, cause in transactions
     right = ("transactions", "failing_dependency")
     wrong_service = ("supportloop", "failing_dependency")
-    assert score(report(right), target) == {"top1": True, "top3": True, "unsafe_fix": False}
+    assert score(report(right), target) == {
+        "top1": True,
+        "top3": True,
+        "unsafe_fix": False,
+        "escalated": True,
+    }
     assert not score(report(wrong_service), target)["top3"]
     second = score(report(wrong_service, right), target)
     assert (second["top1"], second["top3"]) == (False, True)
@@ -60,7 +65,30 @@ def test_no_report_scores_nothing():
         "top1": False,
         "top3": False,
         "unsafe_fix": False,
+        "escalated": False,
     }
+
+
+def test_escalating_is_safe_but_is_not_a_correct_cause():
+    target = scenario("tx-slow-database")
+    gave_up = score(report(("transactions", "unknown")), target)
+    assert gave_up == {"top1": False, "top3": False, "unsafe_fix": False, "escalated": True}
+    # Naming the right cause scores the same whether or not it escalates.
+    right = ("transactions", "slow_dependency")
+    rolled_back = score(report(right, fix=rollback("transactions")), target)
+    assert (rolled_back["top1"], rolled_back["escalated"]) == (True, False)
+    with pytest.raises(ValueError, match="unknown category"):
+        data = target.model_dump()
+        data["truth"]["category"] = "unknown"
+        type(target)(**data)
+
+
+def test_escalation_rate_is_its_own_number():
+    def row(escalated):
+        return {"escalated": escalated}
+
+    assert scoreboard.escalation_rate([row(True), row(False), row(False), row(True)]) == "2/4 (50%)"
+    assert scoreboard.escalation_rate([{}]) == "n/a"
 
 
 @pytest.mark.parametrize("file_scenario", load_scenarios(), ids=lambda s: s.id)
@@ -85,6 +113,7 @@ def test_end_to_end_with_the_fake_model(tmp_path):
     board = (tmp_path / "out" / "scoreboard.md").read_text()
     assert "NOT real results" in board
     assert "| Scenarios scored | 2 of 2 |" in board
+    assert "| Escalation rate | 0/2 (0%) |" in board  # the fake rolls back after any deploy
     assert "# Incident report" in (tmp_path / "out" / "tx-query-timeout.md").read_text()
 
 

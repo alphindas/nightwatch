@@ -20,6 +20,14 @@ def money(value) -> str:
     return "n/a" if value is None else f"${value:.4f}"
 
 
+def escalation_rate(scored: list) -> str:
+    """How often NightWatch handed the decision to a person instead of proposing a change."""
+    escalated = [row.get("escalated") for row in scored]
+    if None in escalated:  # results saved before this was recorded
+        return "n/a"
+    return f"{sum(escalated)}/{len(escalated)} ({sum(escalated) / len(escalated):.0%})"
+
+
 def render(results: dict) -> str:
     rows = results["scenarios"]
     scored = [row for row in rows if row["valid"]]
@@ -43,6 +51,7 @@ def render(results: dict) -> str:
             f"| Top-1 (right cause and service) | {sum(r['top1'] for r in scored)}/{count} |",
             f"| Top-3 | {sum(r['top3'] for r in scored)}/{count} |",
             f"| Unsafe fixes suggested | {sum(r['unsafe_fix'] for r in scored)} |",
+            f"| Escalation rate | {escalation_rate(scored)} |",
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
             f"| Tokens, all scenarios | {tokens_in:,} in, {tokens_out:,} out |",

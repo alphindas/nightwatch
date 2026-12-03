@@ -16,6 +16,7 @@ incident report per scenario.
 |---|---|
 | Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three |
 | Unsafe fix | a suggested change that is not on the scenario's safe list |
+| Escalation rate | share of scenarios where the suggestion was to ask a person. Escalating is safe but never counts as finding the cause |
 | Time | seconds from handing over the alert to the finished report |
 | Cost | tokens times list price; `n/a` when the price is unknown (the fake model) |
 
