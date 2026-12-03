@@ -30,7 +30,6 @@ DEFAULT_MODELS = {
 PRICES = {
     "gemini-3.8-flash": (0.75, 3.75),
     "gemini-3.5-flash-lite": (0.30, 2.50),
-    "gemini-4-carbon": (4.00, 20.00),
     "openai/gpt-oss-120b": (0.33, 0.71),
 }
 # gemini-3.8-flash doubles in price on this day.

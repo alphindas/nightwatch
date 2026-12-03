@@ -14,8 +14,8 @@ Code: `nightwatch/agents/llm.py`. One setting, `LLM_PROVIDER`:
 did, a Groq outage would break the app and the investigator at the same moment.
 
 ## Checked on 2026-12-03
-- `gemini-3.8-flash`: stable, Vertex retirement "September 2, 2027 or later". The stronger
-  `gemini-4-carbon` is described as available to verified enterprise customers only.
+- `gemini-3.8-flash`: listed as stable, Vertex retirement "September 2, 2027 or later". Read
+  from the docs pages only; no call has confirmed the name works.
 - Price per million tokens (input / output): `gemini-3.8-flash` $0.75 / $3.75 until
   2026-12-31, then $1.50 / $7.50.
 - LiteLLM 1.82.7 and 1.82.8 were compromised. Pinned `1.106.2`: the newest release Google ADK
