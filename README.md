@@ -5,9 +5,9 @@ slow, costs jump, answers start hallucinating), a team of AI agents investigates
 root cause with evidence, proposes a safe fix that a human approves, and writes the
 incident report.
 
-> Status: **Phase 1 code is written and runs locally.** NightWatch has not yet been run with
-> a real language model or on Google Cloud, so there are no results yet. This README will
-> only ever report numbers measured on the chaos-lab scenarios in `chaos/`.
+> Status: **Phase 1 code is written and runs locally**, with one scored run on a real language
+> model. Nothing has been deployed to a cloud. This README only reports numbers measured on
+> the chaos-lab scenarios in `chaos/`.
 
 ## What's different
 Commercial AI SRE tools focus on normal server failures. NightWatch also understands
@@ -38,7 +38,18 @@ More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README
 | `docs/` | Architecture, eval and guardrail plan, results |
 
 ## Results
-_Not measured yet._
+One run on 2026-12-04, local mode, `openai/gpt-oss-120b` on Groq
+([details](docs/results/2026-12-04-groq-local.md), [failures](docs/results/2026-12-04-failure-analysis.md)):
+
+| Measure | Result |
+|---|---|
+| Right cause and service (first guess) | 8/10 |
+| Unsafe fixes suggested | 2/10 |
+| Median time to report, without rate-limit waiting | 4.4 s |
+| Estimated cost for all 10 | $0.04 |
+
+10 scenarios, 1 run, scenarios written during development. Top-3 is not shown: the agent only
+ever gave one guess.
 
 ## Known limitations
 - `transactions` is a demo service: made-up banking data, a simulated "database" and no login.
@@ -57,7 +68,8 @@ _Not measured yet._
 - The chaos failures are simpler and cleaner than real production failures. Each breaks one
   thing, the traffic is small and the healthy period is moved into the past by the runner.
 - Ten scenarios is a small set, and they were written by the same author as the agent.
-- No real language model has run yet. Whether one accepts the tool definitions is untested.
+- Only one real model has run (Groq), once on all scenarios. Both of its wrong answers were
+  confident and suggested an unsafe fix.
 - The agent does not yet say "not sure" below a confidence level, check that cited evidence
   supports its claim, or defend against instructions planted in logs beyond labelling log text
   as untrusted.
