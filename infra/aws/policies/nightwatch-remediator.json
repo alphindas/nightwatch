@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "MoveLiveAndChangeSize",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetAlias",
+        "lambda:UpdateAlias",
+        "lambda:GetFunctionConfiguration",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:PublishVersion"
+      ],
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop"
+      ]
+    }
+  ]
+}

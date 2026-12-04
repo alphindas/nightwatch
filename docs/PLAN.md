@@ -1,5 +1,10 @@
 # NightWatch build plan: 3 phases
 
+> **Changed 2026-12-04: the cloud is now AWS**, because GCP billing could not be activated.
+> Where this plan says GCP, read: Cloud Run -> Lambda, Cloud Logging and Monitoring ->
+> CloudWatch, Pub/Sub -> SNS, Firestore -> DynamoDB, Secret Manager -> Parameter Store.
+> The deploy steps are in [aws.md](aws.md). The GCP code is kept but not deployed.
+
 **Who does what**
 - **Claude Code** writes all the code, tests, chaos scenarios, evals and docs.
 - **Alphin** does every GCP deployment by hand, to learn it. Claude explains each step

@@ -6,7 +6,8 @@ root cause with evidence, proposes a safe fix that a human approves, and writes 
 incident report.
 
 > Status: **Phase 1 code is written and runs locally**, with one scored run on a real language
-> model. Nothing has been deployed to a cloud. This README only reports numbers measured on
+> model. Nothing has been deployed to a cloud yet (AWS is next, see
+> [the deploy guide](docs/aws.md)). This README only reports numbers measured on
 > the chaos-lab scenarios in `chaos/`.
 
 ## What's different
@@ -24,7 +25,7 @@ python -m evals.runner      # ten failures, investigated and scored
 The fake model is a few fixed rules. Its scores test the machinery and are **not results**.
 
 More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README.md),
-[telemetry](docs/telemetry.md), [language model setting](docs/llm.md).
+[telemetry](docs/telemetry.md), [language model setting](docs/llm.md), [AWS deploy guide](docs/aws.md).
 
 ## Layout
 | Folder | What's in it |
@@ -33,7 +34,7 @@ More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README
 | `nightwatch/` | The agents, the remediation MCP server, incident memory, safety checks |
 | `chaos/` | Repeatable failure scenarios, each with a known true root cause |
 | `evals/` | Eval runner and scoreboard |
-| `infra/` | GCP setup scripts |
+| `infra/` | AWS access policies and GCP setup scripts |
 | `ui/` | "Show your thinking" page |
 | `docs/` | Architecture, eval and guardrail plan, results |
 
@@ -52,6 +53,10 @@ One run on 2026-12-04, local mode, `openai/gpt-oss-120b` on Groq
 ever gave one guess.
 
 ## Known limitations
+- The `aws` backend, the AWS scenario runner and the deploy guide are tested against fakes
+  only. Nothing has run on AWS. Amazon Bedrock is not supported.
+- On AWS, `tx-pool-too-small` is staged: every request makes 8 queries at once, because one
+  Lambda copy serves one request at a time.
 - `transactions` is a demo service: made-up banking data, a simulated "database" and no login.
 - `supportloop` takes the customer id from the request; a real bank would take it from the
   login.

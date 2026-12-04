@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteItsOwnLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:ap-southeast-2:ACCOUNT_ID:log-group:/aws/lambda/transactions:*"
+    },
+    {
+      "Sid": "ReadItsOwnParameters",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": [
+        "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/transactions/admin-token",
+        "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/transactions/runtime-flags"
+      ]
+    },
+    {
+      "Sid": "WriteOnlyTheSwitches",
+      "Effect": "Allow",
+      "Action": "ssm:PutParameter",
+      "Resource": "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/transactions/runtime-flags"
+    }
+  ]
+}
