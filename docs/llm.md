@@ -15,21 +15,26 @@ setting and NightWatch ignores it.
 **Do not give NightWatch the same provider as SupportLoop.** SupportLoop uses Groq. If both
 did, a Groq outage would break the app and the investigator at the same moment.
 
-## For now: `LLM_PROVIDER=groq` for real runs (decided 2026-12-04)
-Amazon Bedrock is waiting on a quota increase. Until it is approved, real NightWatch runs use
-`LLM_PROVIDER=groq`. There is no clash yet, because the SupportLoop stand-in uses a fake model
-and calls no provider.
+## Decision 2026-12-04: Groq for real runs, Bedrock parked
+AWS refused the Bedrock quota request (an automatic refusal; new cases will not change it; AWS
+said it "may change as time passes"). So:
+- **NightWatch uses `LLM_PROVIDER=groq` for real runs.**
+- **Bedrock is not supported.** No Bedrock provider has been written. If one is added later it
+  can only be tested offline until the account can call Bedrock, and must not be described as
+  working.
 
-**NightWatch must switch off Groq before the real SupportLoop is plugged in.**
+**Open problem:** NightWatch must still be off Groq before the real SupportLoop (which uses
+Groq) is plugged in. With Bedrock parked, that needs another choice, such as `gemini_api`.
+Not decided. Until then there is no clash: the SupportLoop stand-in uses a fake model.
 
-NightWatch still logs its "would share Groq" warning on every Groq run. Results measured on
-Groq must be labelled with the model, and not mixed with results from another model.
+NightWatch logs its "would share Groq" warning on every Groq run. Results must be labelled
+with the model, and not mixed with results from another model.
 
 ## Groq and the model's reasoning
 The first real run (2026-12-04) failed on its second call with HTTP 400, `property
 'reasoning_content' is unsupported`. `gpt-oss` returns its reasoning and ADK sends it back in
 the chat history; Groq does not accept it. `make_model` now gives ADK a client that removes
-that one field for Groq. Tested offline; not yet confirmed by a real call.
+that one field for Groq. Later real runs got past this point.
 
 ## Tool calls with the wrong shape
 The second real run (2026-12-04) got past that, then failed with HTTP 400 `tool_use_failed`:
@@ -51,7 +56,8 @@ Limits of this:
 - A refused request reports no token usage, so its tokens are missing from the token count,
   the cost and the token cap. The call cap still holds.
 - The model's own wrong arguments are not put back in the chat, only the reason.
-- Tested against a fake Groq server on this machine, not yet by a real call.
+- Tested against a fake Groq server on this machine. The first full real run had one format
+  retry and finished.
 
 ## Rate limits (Groq free plan)
 Groq's [rate limit page](https://console.groq.com/docs/rate-limits), read 2026-12-04, lists
@@ -69,18 +75,6 @@ tokens a day. The first full run failed on the per-minute limit.
   not scored, with the same provider and model, into a new folder.
 - Only Groq is handled this way.
 
-## Open question: can Bedrock cross-region profiles be used on this account?
-The pending quota request is for **cross-region** tokens per minute for Nova Lite, which is
-used through the `apac.amazon.nova-lite-v1:0` profile. It may not work even if approved.
-AWS's page for this kind of account ([supported services for the new sign-up][new], read
-2026-12-04) says: "Multi-Region or cross-Region features are not supported for any services."
-It does not name Bedrock inference profiles, and no call has been tried.
-
-If that rule covers them, only the in-region model (`amazon.nova-lite-v1:0`) can be used, and
-its quotas are 0 and marked not adjustable. A Bedrock support case is being opened to ask.
-
-[new]: https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html
-
 ## Checked on 2026-12-03
 - `gemini-3.8-flash`: listed as stable, Vertex retirement "September 2, 2027 or later". Read
   from the docs pages only; no call has confirmed the name works.
@@ -91,7 +85,6 @@ its quotas are 0 and marked not adjustable. A Bedrock support case is being open
 
 ## Not verified
 - Vertex AI prices (the page could not be read). Costs use Gemini API prices.
-- That a model finishes an investigation: both real runs so far (Groq, 2026-12-04) failed, as
-  described above. The other providers have not been called at all.
-- That Groq accepts the chat history after a refused call (it holds an empty stand-in call).
+- The providers other than Groq have not been called at all. Groq has finished real runs:
+  [first full run](results/2026-12-04-groq-local.md).
 - That `roles/aiplatform.user` is the role ID behind "Agent Platform User".
