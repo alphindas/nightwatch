@@ -11,13 +11,14 @@ from botocore.stub import ANY, Stubber
 
 from nightwatch.agents.report import Alert
 from nightwatch.agents.tools import Toolbox
-from nightwatch.common import telemetry_aws
+from nightwatch.common import aws_api, telemetry_aws
 from nightwatch.common.telemetry import LocalTelemetry, make_telemetry
 from nightwatch.common.telemetry_aws import AwsTelemetry
 
 START = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
 END = START + timedelta(minutes=10)
 STREAM = "2026/12/04/[3]0a1b2c"
+INVESTIGATOR = "arn:aws:sts::123456789012:assumed-role/nightwatch-investigator/session"
 REPORT = (
     "REPORT RequestId: abc\tDuration: 26.73 ms\tBilled Duration: 27 ms\t"
     "Memory Size: 512 MB\tMax Memory Used: 128 MB\t\n"
@@ -35,11 +36,12 @@ class FakeAws:
         session = boto3.session.Session(
             aws_access_key_id="test", aws_secret_access_key="test", region_name="ap-southeast-2"
         )
-        clients = [session.client(name) for name in ("logs", "cloudwatch", "lambda")]
+        clients = [session.client(name) for name in ("logs", "cloudwatch", "lambda", "sts")]
         self.stubs = [Stubber(client) for client in clients]
-        self.logs, self.cloudwatch, self.functions = self.stubs
+        self.logs, self.cloudwatch, self.functions, sts = self.stubs
         for stub in self.stubs:
             stub.activate()
+        sts.add_response("get_caller_identity", {"Arn": INVESTIGATOR}, {})
         self.telemetry = AwsTelemetry("ap-southeast-2", *clients)
 
     def log_page(self, events, next_token=None, **expected):
@@ -337,4 +339,64 @@ def test_mode_aws(tmp_path, monkeypatch):
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    checked = []
+    monkeypatch.setattr(
+        aws_api, "require_investigator_role", lambda region, sts: checked.append(region)
+    )
     assert isinstance(make_telemetry(), AwsTelemetry)
+    assert checked == ["ap-southeast-2"]
+
+
+# ---------- only the read-only role may run aws mode ----------
+
+
+def sts_that_says(arn=None, error=None):
+    client = boto3.session.Session(
+        aws_access_key_id="test", aws_secret_access_key="test", region_name="ap-southeast-2"
+    ).client("sts")
+    stub = Stubber(client)
+    if error:
+        stub.add_client_error("get_caller_identity", service_error_code=error)
+    else:
+        stub.add_response("get_caller_identity", {"Arn": arn}, {})
+    stub.activate()
+    return client
+
+
+def test_the_investigator_role_is_accepted():
+    aws_api.require_investigator_role("ap-southeast-2", sts_that_says(INVESTIGATOR))
+
+
+@pytest.mark.parametrize(
+    "arn, who",
+    [
+        (
+            "arn:aws:sts::123456789012:assumed-role/AccountFullAccessRole/me",
+            "AccountFullAccessRole",
+        ),
+        ("arn:aws:sts::123456789012:assumed-role/nightwatch-investigator-admin/me", "-admin"),
+        ("arn:aws:sts::123456789012:assumed-role/admin/nightwatch-investigator", "as admin"),
+        ("arn:aws:iam::123456789012:user/nightwatch-investigator", "user/"),
+        ("arn:aws:iam::123456789012:root", "as root"),
+    ],
+)
+def test_every_other_identity_is_refused_with_instructions(arn, who):
+    with pytest.raises(aws_api.WrongRole) as refused:
+        aws_api.require_investigator_role("ap-southeast-2", sts_that_says(arn))
+    message = str(refused.value)
+    assert who in message
+    assert "export AWS_PROFILE=nightwatch-investigator" in message
+    assert "123456789012:role" not in message
+
+
+def test_a_failed_login_explains_what_to_do():
+    with pytest.raises(aws_api.WrongRole, match="export AWS_PROFILE=nightwatch-investigator"):
+        aws_api.require_investigator_role("ap-southeast-2", sts_that_says(error="ExpiredToken"))
+
+
+def test_a_missing_profile_explains_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    monkeypatch.setenv("AWS_PROFILE", "nightwatch-investigator")
+    with pytest.raises(aws_api.WrongRole, match="could not log in"):
+        AwsTelemetry("ap-southeast-2")

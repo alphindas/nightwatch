@@ -112,9 +112,11 @@ def setting_value(name: str, value: str) -> str:
 
 
 class AwsTelemetry(Telemetry):
-    def __init__(self, region: str, logs=None, cloudwatch=None, functions=None) -> None:
+    def __init__(self, region: str, logs=None, cloudwatch=None, functions=None, sts=None) -> None:
         super().__init__()
-        # The three clients can be passed in, which the tests use.
+        # First of all: refuse to read anything with more access than the read-only role.
+        aws_api.require_investigator_role(region, sts)
+        # The clients can be passed in, which the tests use.
         self.logs = logs or aws_api.make_client("logs", region)
         self.cloudwatch = cloudwatch or aws_api.make_client("cloudwatch", region)
         self.functions = functions or aws_api.make_client("lambda", region)

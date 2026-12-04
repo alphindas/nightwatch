@@ -27,7 +27,9 @@ Deploys do not use MCP because the Cloud Run MCP server has no tool that lists r
   one, so the agent is told `serving_traffic_now` for each deploy. Only `aws` mode adds this.
 - It calls AWS with boto3 directly, not through the CloudWatch MCP server: that server is a
   separate local process, and boto3 can be tested offline.
-- Run it as the read-only role: `AWS_PROFILE=nightwatch-investigator`.
+- It only starts as the read-only role: `export AWS_PROFILE=nightwatch-investigator`. It asks
+  AWS who it is logged in as and refuses anything else. No setting skips this. It checks the
+  role's name; what the role may do is set by its policy. The role is not created yet.
 - Cost: `GetMetricData` is not in the free tier ($0.01 per 1,000 metrics requested). One
   `get_metric` call asks for one metric (`error_rate` for two).
 
