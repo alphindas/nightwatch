@@ -24,9 +24,11 @@ supportloop = [
     "requests==2.34.2",
     "uvicorn==0.55.0",
 ]
+# Only for NIGHTWATCH_MODE=aws. "crt" is needed to use an `aws login` session on a laptop.
+aws = ["boto3[crt]==1.44.18"]
 # Only for LLM_PROVIDER=groq. Never 1.82.7 or 1.82.8 (compromised releases).
 groq = ["litellm==1.106.2"]
-dev = ["httpx2==2.17.0", "pytest==9.2.0", "ruff==0.17.6"]
+dev = ["boto3==1.44.18", "httpx2==2.17.0", "pytest==9.2.0", "ruff==0.17.6"]
 
 # Only "nightwatch" is a Python package to install; the other folders are not.
 [tool.setuptools.packages.find]

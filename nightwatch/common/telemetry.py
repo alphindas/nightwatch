@@ -1,8 +1,9 @@
 """How the agents see the world: logs, metrics and deploy history.
 
-Two backends give the same answers in the same shape:
+Three backends give the same answers in the same shape:
   local  reads files written on this machine (free, used by tests and the chaos lab)
   gcp    reads the real Google Cloud project (see telemetry_gcp.py)
+  aws    reads the real AWS account (see telemetry_aws.py)
 
 Agents must only call get_logs, get_metric and get_deploys. Those live in the base class
 and always hide the chaos lab. A backend only supplies the raw data.
@@ -48,7 +49,7 @@ LOG_METRICS = {
     "llm_latency_p95_ms": ("llm call finished", "llm_latency_ms", "p95"),
     "retrieval_score": ("documents retrieved", "retrieval_score", "mean"),
 }
-# Measured by Cloud Run itself, so there is no local version.
+# Measured by the cloud platform itself, so there is no local version.
 PLATFORM_ONLY_METRICS = ("memory_utilization",)
 METRIC_NAMES = (*LOG_METRICS, *PLATFORM_ONLY_METRICS)
 
@@ -84,6 +85,8 @@ class Deploy:
     time: datetime
     image: str
     settings: dict[str, str]  # environment variables
+    # Whether this revision takes the traffic now. None if the backend does not say.
+    serving: bool | None = None
 
 
 def check_service(service: str) -> None:
@@ -328,4 +331,8 @@ def make_telemetry() -> Telemetry:
         from .telemetry_gcp import GcpTelemetry  # only needs Google libraries in gcp mode
 
         return GcpTelemetry(os.environ["GCP_PROJECT_ID"], os.environ["GCP_REGION"])
-    raise ValueError(f"NIGHTWATCH_MODE must be local or gcp, not {mode!r}")
+    if mode == "aws":
+        from .telemetry_aws import AwsTelemetry  # only needs boto3 in aws mode
+
+        return AwsTelemetry(os.environ["AWS_REGION"])
+    raise ValueError(f"NIGHTWATCH_MODE must be local, gcp or aws, not {mode!r}")

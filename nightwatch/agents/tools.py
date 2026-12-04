@@ -151,6 +151,8 @@ class Toolbox:
                     "changed_from_previous": changed if older else "first revision listed",
                     "settings": {k: short(v) for k, v in deploy.settings.items()},
                 }
+                if deploy.serving is not None:  # only some backends know this
+                    item["serving_traffic_now"] = deploy.serving
                 summary = (
                     f"{service} deploy {item['revision']} at {item['deployed_at']}, "
                     f"changed: {item['changed_from_previous']}"
