@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import importlib
 import json
 import logging
 import tomllib
@@ -5,6 +8,8 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from botocore.credentials import Credentials
+from botocore.exceptions import NoCredentialsError
 from fastapi.testclient import TestClient
 from google.auth.exceptions import DefaultCredentialsError
 
@@ -19,6 +24,9 @@ TOKEN = {"X-Chaos-Token": "test-token"}
 SETTINGS = [
     "K_SERVICE",
     "K_REVISION",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_LAMBDA_FUNCTION_VERSION",
+    "AWS_REGION",
     "LLM_MODEL",
     "LLM_TIMEOUT_MS",
     "PROMPT_VERSION",
@@ -360,10 +368,106 @@ def test_missing_invoker_role_shows_as_403(make_app, monkeypatch):
 @pytest.mark.parametrize(
     "env, message",
     [
-        ({"TRANSACTIONS_AUTH": "password"}, "none or id_token"),
+        ({"TRANSACTIONS_AUTH": "password"}, "none, id_token or sigv4"),
         ({"TRANSACTIONS_AUTH": "id_token", "TRANSACTIONS_URL": "http://x"}, "https"),
+        ({"TRANSACTIONS_AUTH": "sigv4", "TRANSACTIONS_URL": "http://x"}, "https"),
+        ({"TRANSACTIONS_AUTH": "sigv4", "TRANSACTIONS_URL": "https://x"}, "AWS_REGION"),
     ],
 )
 def test_unsafe_auth_settings_stop_the_service_starting(make_app, env, message):
     with pytest.raises(ValueError, match=message):
         make_app(**env)
+
+
+# ---------- the same, on AWS: a signed request ----------
+
+FUNCTION_URL = "https://abc123.lambda-url.ap-southeast-2.on.aws"
+SIGV4 = {
+    "TRANSACTIONS_URL": FUNCTION_URL + "/",
+    "TRANSACTIONS_AUTH": "sigv4",
+    "AWS_REGION": "ap-southeast-2",
+}
+
+
+class FakeSession:
+    def __init__(self, credentials=None, error=None):
+        self.credentials, self.error = credentials, error
+
+    def get_credentials(self):
+        if self.error:
+            raise self.error
+        return self.credentials
+
+
+def use_credentials(monkeypatch, **session):
+    monkeypatch.setattr(transactions_client, "aws_session", lambda: FakeSession(**session))
+
+
+def expected_signature(request, secret, region):
+    """AWS Signature Version 4, worked out again by hand from the request that was SENT."""
+    sent = dict(
+        part.split("=", 1)
+        for part in request.headers["authorization"].removeprefix("AWS4-HMAC-SHA256 ").split(", ")
+    )
+    names = sent["SignedHeaders"].split(";")
+    date = request.headers["x-amz-date"]
+    scope = f"{date[:8]}/{region}/lambda/aws4_request"
+    canonical = "\n".join(
+        [
+            request.method,
+            request.url.raw_path.decode(),
+            "",  # no query string
+            "".join(f"{name}:{request.headers[name]}\n" for name in names),
+            sent["SignedHeaders"],
+            hashlib.sha256(request.content).hexdigest(),
+        ]
+    )
+    to_sign = "\n".join(
+        ["AWS4-HMAC-SHA256", date, scope, hashlib.sha256(canonical.encode()).hexdigest()]
+    )
+    key = f"AWS4{secret}".encode()
+    for part in scope.split("/"):
+        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+    return hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest(), sent
+
+
+def test_the_request_that_is_sent_carries_a_correct_signature(make_app, monkeypatch):
+    credentials = Credentials("AKIDEXAMPLE", "not-a-real-secret", "session-token")
+    use_credentials(monkeypatch, credentials=credentials)
+
+    response, calls, audiences, logs = recording_app(make_app, monkeypatch, **SIGV4)
+
+    assert response.status_code == 200
+    assert audiences == []  # no Google token involved
+    request = calls[0]
+    assert str(request.url) == f"{FUNCTION_URL}/transfers/TRF-1001"
+    signature, sent = expected_signature(request, "not-a-real-secret", "ap-southeast-2")
+    assert sent["Signature"] == signature
+    assert sent["Credential"].startswith("AKIDEXAMPLE/")
+    assert sent["Credential"].endswith("/ap-southeast-2/lambda/aws4_request")
+    assert sent["SignedHeaders"] == "host;x-amz-date;x-amz-security-token"
+    assert request.headers["x-amz-security-token"] == "session-token"
+    printed = "\n".join(logs.lines)
+    for secret in ("not-a-real-secret", "session-token", sent["Signature"]):
+        assert secret not in printed
+
+
+@pytest.mark.parametrize("session", [{}, {"error": NoCredentialsError()}])
+def test_no_aws_credentials(make_app, monkeypatch, session):
+    use_credentials(monkeypatch, **session)
+
+    response, calls, _, logs = recording_app(make_app, monkeypatch, **SIGV4)
+
+    assert response.status_code == 502
+    assert calls == []  # never call without proof of who we are
+    assert logs.entries("transactions request failed")[0]["error_type"] == "AuthError"
+
+
+@pytest.mark.parametrize("service", ["supportloop", "transactions"])
+def test_lambda_gives_the_service_its_name_and_version(monkeypatch, service):
+    for name in ("K_SERVICE", "K_REVISION", "TRANSACTIONS_AUTH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", f"{service}-fn")
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_VERSION", "3")
+    config = importlib.import_module(f"services.{service}.config").load_config()
+    assert (config.service, config.revision) == (f"{service}-fn", "3")

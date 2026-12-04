@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 @dataclass
 class Config:
-    # Set automatically by Cloud Run. "local" when run on a laptop.
+    # Set automatically by Cloud Run or Lambda. "local" when run on a laptop.
     service: str
     revision: str
     # Real app settings. A wrong value in one of these is a "bad deploy" failure.
@@ -17,9 +17,10 @@ class Config:
     search_index: str
     transactions_url: str  # where the transactions service is
     transactions_timeout_ms: int  # a call to it taking longer than this is given up
-    # "none" (local) or "id_token": on Cloud Run transactions is private, so each call
-    # carries a Google ID token for supportloop's own service account.
+    # In the cloud transactions is private. "none" (local), "id_token" (Cloud Run: a Google
+    # ID token) or "sigv4" (Lambda: the request is signed with supportloop's AWS role).
     transactions_auth: str
+    aws_region: str  # set automatically by Lambda; only used to sign with sigv4
     # Password for the admin switch endpoint. Empty means the endpoint is switched off.
     admin_token: str
 
@@ -33,8 +34,8 @@ def read_number(name: str, default: int, lowest: int) -> int:
 
 def load_config() -> Config:
     config = Config(
-        service=os.getenv("K_SERVICE", "supportloop"),
-        revision=os.getenv("K_REVISION", "local"),
+        service=os.getenv("K_SERVICE") or os.getenv("AWS_LAMBDA_FUNCTION_NAME", "supportloop"),
+        revision=os.getenv("K_REVISION") or os.getenv("AWS_LAMBDA_FUNCTION_VERSION", "local"),
         llm_model=os.getenv("LLM_MODEL", "standin-small"),
         llm_timeout_ms=read_number("LLM_TIMEOUT_MS", 10_000, lowest=1),
         prompt_version=os.getenv("PROMPT_VERSION", "v1"),
@@ -43,13 +44,16 @@ def load_config() -> Config:
         transactions_url=os.getenv("TRANSACTIONS_URL", "http://localhost:8080"),
         transactions_timeout_ms=read_number("TRANSACTIONS_TIMEOUT_MS", 3000, lowest=1),
         transactions_auth=os.getenv("TRANSACTIONS_AUTH", "none"),
+        aws_region=os.getenv("AWS_REGION", ""),
         admin_token=os.getenv("ADMIN_TOKEN", ""),
     )
-    if config.transactions_auth not in ("none", "id_token"):
-        raise ValueError("TRANSACTIONS_AUTH must be none or id_token")
-    # A token sent over plain http could be read by anyone on the way.
-    if config.transactions_auth == "id_token" and not config.transactions_url.startswith(
-        "https://"
-    ):
-        raise ValueError("TRANSACTIONS_AUTH=id_token needs an https TRANSACTIONS_URL")
+    if config.transactions_auth not in ("none", "id_token", "sigv4"):
+        raise ValueError("TRANSACTIONS_AUTH must be none, id_token or sigv4")
+    # A token or signed request sent over plain http could be read by anyone on the way.
+    if config.transactions_auth != "none" and not config.transactions_url.startswith("https://"):
+        raise ValueError(
+            f"TRANSACTIONS_AUTH={config.transactions_auth} needs an https TRANSACTIONS_URL"
+        )
+    if config.transactions_auth == "sigv4" and not config.aws_region:
+        raise ValueError("TRANSACTIONS_AUTH=sigv4 needs AWS_REGION")
     return config

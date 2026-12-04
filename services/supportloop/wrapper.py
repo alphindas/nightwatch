@@ -91,6 +91,7 @@ async def look_up_account(customer_id, transfer_id, config: Config, fields: dict
                 transfer_id,
                 config.transactions_auth,
                 transport,
+                config.aws_region,
             ),
             timeout=config.transactions_timeout_ms / 1000,
         )

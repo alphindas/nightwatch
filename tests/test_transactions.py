@@ -20,6 +20,8 @@ TOKEN = {"X-Chaos-Token": "test-token"}
 SETTINGS = [
     "K_SERVICE",
     "K_REVISION",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_LAMBDA_FUNCTION_VERSION",
     "DEFAULT_CURRENCY",
     "DB_POOL_SIZE",
     "DB_TIMEOUT_MS",

@@ -27,18 +27,29 @@ curl -X POST localhost:8081/chat -H 'Content-Type: application/json' \
 ```
 
 ## Calling the private transactions service
-On Cloud Run `transactions` only accepts signed calls. Locally there is nothing to do.
+In the cloud `transactions` only accepts calls that prove who sent them. Locally there is
+nothing to do.
 
-| Setting | Local | Cloud Run |
-|---|---|---|
-| `TRANSACTIONS_URL` | `http://localhost:8080` | the `https://...run.app` address of `transactions` |
-| `TRANSACTIONS_AUTH` | `none` (default) | `id_token` |
+| Setting | Local | Cloud Run | AWS Lambda |
+|---|---|---|---|
+| `TRANSACTIONS_URL` | `http://localhost:8080` | its `https://...run.app` address | its function URL, `https://....lambda-url.<region>.on.aws` |
+| `TRANSACTIONS_AUTH` | `none` (default) | `id_token` | `sigv4` |
 
 With `id_token`, each call carries a Google ID token for supportloop's own service account,
 fetched inside Cloud Run, with the `transactions` address as its audience. That account needs
 `roles/run.invoker` on the `transactions` service. If the token cannot be fetched the log
 says `transactions request failed` with `error_type` `AuthError`; if the role is missing it
 shows `upstream_status` 403.
+
+With `sigv4`, each request is signed with supportloop's own role (AWS Signature Version 4,
+service `lambda`). *Simply put:* we send a fingerprint of the request made with the role's
+secret key; AWS works it out again and refuses the call if it differs. The function URL must
+use `AuthType=AWS_IAM`, and supportloop's role needs **both** `lambda:InvokeFunctionUrl` and
+`lambda:InvokeFunction` on `transactions` ([AWS docs][urls]). Missing credentials show as
+`AuthError`; a missing permission shows as `upstream_status` 403. Lambda sets `AWS_REGION`
+itself. Not yet tried against a real function URL.
+
+[urls]: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html
 
 ## AI metrics in the logs
 | Log message | Fields |
