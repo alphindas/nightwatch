@@ -23,6 +23,18 @@ and calls no provider.
 NightWatch still logs its "would share Groq" warning on every Groq run. Results measured on
 Groq must be labelled with the model, and not mixed with results from another model.
 
+## Open question: can Bedrock cross-region profiles be used on this account?
+The pending quota request is for **cross-region** tokens per minute for Nova Lite, which is
+used through the `apac.amazon.nova-lite-v1:0` profile. It may not work even if approved.
+AWS's page for this kind of account ([supported services for the new sign-up][new], read
+2026-12-04) says: "Multi-Region or cross-Region features are not supported for any services."
+It does not name Bedrock inference profiles, and no call has been tried.
+
+If that rule covers them, only the in-region model (`amazon.nova-lite-v1:0`) can be used, and
+its quotas are 0 and marked not adjustable. A Bedrock support case is being opened to ask.
+
+[new]: https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html
+
 ## Checked on 2026-12-03
 - `gemini-3.8-flash`: listed as stable, Vertex retirement "September 2, 2027 or later". Read
   from the docs pages only; no call has confirmed the name works.
