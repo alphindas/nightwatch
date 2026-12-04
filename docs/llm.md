@@ -13,6 +13,16 @@ Code: `nightwatch/agents/llm.py`. One setting, `LLM_PROVIDER`:
 **Do not give NightWatch the same provider as SupportLoop.** SupportLoop uses Groq. If both
 did, a Groq outage would break the app and the investigator at the same moment.
 
+## For now: `LLM_PROVIDER=groq` for real runs (decided 2026-12-04)
+Amazon Bedrock is waiting on a quota increase. Until it is approved, real NightWatch runs use
+`LLM_PROVIDER=groq`. There is no clash yet, because the SupportLoop stand-in uses a fake model
+and calls no provider.
+
+**NightWatch must switch off Groq before the real SupportLoop is plugged in.**
+
+NightWatch still logs its "would share Groq" warning on every Groq run. Results measured on
+Groq must be labelled with the model, and not mixed with results from another model.
+
 ## Checked on 2026-12-03
 - `gemini-3.8-flash`: listed as stable, Vertex retirement "September 2, 2027 or later". Read
   from the docs pages only; no call has confirmed the name works.
