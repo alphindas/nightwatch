@@ -5,6 +5,10 @@
   gemini_api  Gemini through an API key (GEMINI_API_KEY).
   groq        a model on Groq through LiteLLM (GROQ_API_KEY).
 
+LLM_MODEL picks the model; without it each provider has a default. The older name
+NIGHTWATCH_MODEL still works and wins if both are set. (SupportLoop also has an LLM_MODEL
+setting of its own: in the cloud each service has its own settings.)
+
 SupportLoop uses Groq, so NightWatch should not: a Groq outage would then break the app and
 its investigator at the same time.
 
@@ -52,7 +56,8 @@ def load_llm_settings() -> LlmSettings:
     provider = os.getenv("LLM_PROVIDER") or DEFAULT_PROVIDER
     if provider not in PROVIDERS:
         raise ValueError(f"LLM_PROVIDER must be one of {PROVIDERS}, not {provider!r}")
-    settings = LlmSettings(provider, os.getenv("NIGHTWATCH_MODEL") or DEFAULT_MODELS[provider])
+    model = os.getenv("NIGHTWATCH_MODEL") or os.getenv("LLM_MODEL") or DEFAULT_MODELS[provider]
+    settings = LlmSettings(provider, model)
 
     if provider == "vertex":
         settings.project = os.getenv("GCP_PROJECT_ID", "")
@@ -68,6 +73,27 @@ def load_llm_settings() -> LlmSettings:
     return settings
 
 
+def without_reasoning(message: dict) -> dict:
+    """The same chat message without the model's private reasoning."""
+    return {name: value for name, value in message.items() if name != "reasoning_content"}
+
+
+def make_groq_client():
+    """A LiteLLM client for Google ADK that sends Groq only what it accepts.
+
+    gpt-oss returns its reasoning, and ADK sends it back with the chat history as
+    "reasoning_content". Groq refuses that with a 400 error on the second call.
+    """
+    from google.adk.models.lite_llm import LiteLLMClient  # needs the "groq" extra
+
+    class GroqClient(LiteLLMClient):
+        async def acompletion(self, model, messages, tools, **kwargs):
+            messages = [without_reasoning(message) for message in messages]
+            return await super().acompletion(model, messages, tools, **kwargs)
+
+    return GroqClient()
+
+
 def make_model(settings: LlmSettings):
     """Return the model object that Google ADK drives."""
     if settings.provider == "groq":
@@ -76,7 +102,12 @@ def make_model(settings: LlmSettings):
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         from google.adk.models.lite_llm import LiteLlm  # needs the "groq" extra
 
-        return LiteLlm(model=f"groq/{settings.model}", api_key=settings.api_key, num_retries=2)
+        return LiteLlm(
+            model=f"groq/{settings.model}",
+            api_key=settings.api_key,
+            num_retries=2,
+            llm_client=make_groq_client(),
+        )
 
     from google.adk.models.google_llm import Gemini
     from google.genai import types

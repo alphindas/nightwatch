@@ -151,6 +151,7 @@ def test_real_model_needs_a_typed_yes(monkeypatch, capsys):
     monkeypatch.setenv("LLM_PROVIDER", "gemini_api")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("NIGHTWATCH_MODEL", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setattr(sys, "argv", ["runner", "--real-llm"])
     monkeypatch.setattr("builtins.input", lambda prompt: "no")
     monkeypatch.setattr(runner, "make_model", lambda settings: built.append(settings))

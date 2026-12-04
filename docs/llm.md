@@ -8,7 +8,9 @@ Code: `nightwatch/agents/llm.py`. One setting, `LLM_PROVIDER`:
 | `gemini_api` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
 | `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY`, and `uv pip install -e ".[groq]"` |
 
-`NIGHTWATCH_MODEL` overrides the model.
+`LLM_MODEL` overrides the model (for Groq, e.g. `openai/gpt-oss-20b`). The older name
+`NIGHTWATCH_MODEL` still works and wins if both are set. SupportLoop has its own `LLM_MODEL`
+setting, so do not export one in a shell where you also start SupportLoop by hand.
 
 **Do not give NightWatch the same provider as SupportLoop.** SupportLoop uses Groq. If both
 did, a Groq outage would break the app and the investigator at the same moment.
@@ -22,6 +24,12 @@ and calls no provider.
 
 NightWatch still logs its "would share Groq" warning on every Groq run. Results measured on
 Groq must be labelled with the model, and not mixed with results from another model.
+
+## Groq and the model's reasoning
+The first real run (2026-12-04) failed on its second call with HTTP 400, `property
+'reasoning_content' is unsupported`. `gpt-oss` returns its reasoning and ADK sends it back in
+the chat history; Groq does not accept it. `make_model` now gives ADK a client that removes
+that one field for Groq. Tested offline; not yet confirmed by a real call.
 
 ## Open question: can Bedrock cross-region profiles be used on this account?
 The pending quota request is for **cross-region** tokens per minute for Nova Lite, which is
@@ -45,5 +53,6 @@ its quotas are 0 and marked not adjustable. A Bedrock support case is being open
 
 ## Not verified
 - Vertex AI prices (the page could not be read). Costs use Gemini API prices.
-- That the models answer for this project: no real model call has been made yet.
+- That a model finishes an investigation: the only real run so far (Groq, 2026-12-04) failed
+  on its second call, as described above. The other providers have not been called at all.
 - That `roles/aiplatform.user` is the role ID behind "Agent Platform User".
