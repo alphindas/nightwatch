@@ -102,11 +102,15 @@ def make_model(settings: LlmSettings):
         # Without this, importing LiteLLM downloads a price list from GitHub.
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         from google.adk.models.lite_llm import LiteLlm  # needs the "groq" extra
+        from litellm import RetryPolicy
 
         return LiteLlm(
             model=f"groq/{settings.model}",
             api_key=settings.api_key,
-            num_retries=2,
+            num_retries=2,  # for rate limits and network trouble
+            # Not for a refused request (HTTP 400): LiteLLM would silently send it twice
+            # more, outside the agent's cap on model calls.
+            retry_policy=RetryPolicy(BadRequestErrorRetries=0),
             llm_client=make_groq_client(),
         )
 

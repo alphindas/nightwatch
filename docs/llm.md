@@ -31,6 +31,28 @@ The first real run (2026-12-04) failed on its second call with HTTP 400, `proper
 the chat history; Groq does not accept it. `make_model` now gives ADK a client that removes
 that one field for Groq. Tested offline; not yet confirmed by a real call.
 
+## Tool calls with the wrong shape
+The second real run (2026-12-04) got past that, then failed with HTTP 400 `tool_use_failed`:
+`gpt-oss` called `submit_report` with `cause` instead of `category`, and without `service` and
+`explanation`. Groq checks tool arguments itself and refuses the whole request, so the call
+never reaches the agent.
+
+What happens now (`nightwatch/agents/format_errors.py`):
+- The reason goes back to the model as that tool's error, with an example of the right shape,
+  and it tries again. Every try counts against the cap of 10 model calls.
+- The same applies when a provider lets a wrong shape through: our own check refuses it. A
+  wrong field name is never accepted or silently dropped in `submit_report`.
+- If the report's shape is never accepted, the status is `bad_report_format` and the scenario
+  is scored as having no answer.
+- LiteLLM no longer resends a refused request (HTTP 400) by itself. Rate limits are still
+  retried.
+
+Limits of this:
+- A refused request reports no token usage, so its tokens are missing from the token count,
+  the cost and the token cap. The call cap still holds.
+- The model's own wrong arguments are not put back in the chat, only the reason.
+- Tested against a fake Groq server on this machine, not yet by a real call.
+
 ## Open question: can Bedrock cross-region profiles be used on this account?
 The pending quota request is for **cross-region** tokens per minute for Nova Lite, which is
 used through the `apac.amazon.nova-lite-v1:0` profile. It may not work even if approved.
@@ -53,6 +75,7 @@ its quotas are 0 and marked not adjustable. A Bedrock support case is being open
 
 ## Not verified
 - Vertex AI prices (the page could not be read). Costs use Gemini API prices.
-- That a model finishes an investigation: the only real run so far (Groq, 2026-12-04) failed
-  on its second call, as described above. The other providers have not been called at all.
+- That a model finishes an investigation: both real runs so far (Groq, 2026-12-04) failed, as
+  described above. The other providers have not been called at all.
+- That Groq accepts the chat history after a refused call (it holds an empty stand-in call).
 - That `roles/aiplatform.user` is the role ID behind "Agent Platform User".

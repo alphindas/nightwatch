@@ -28,6 +28,14 @@ def escalation_rate(scored: list) -> str:
     return f"{sum(escalated)}/{len(escalated)} ({sum(escalated) / len(escalated):.0%})"
 
 
+def format_retries(scored: list) -> str:
+    """Tool calls the model had to redo because their shape was wrong."""
+    counts = [row.get("format_retries") for row in scored]
+    if None in counts:  # results saved before this was recorded
+        return "n/a"
+    return str(sum(counts))
+
+
 def render(results: dict) -> str:
     rows = results["scenarios"]
     scored = [row for row in rows if row["valid"]]
@@ -53,22 +61,24 @@ def render(results: dict) -> str:
             f"| Unsafe fixes suggested | {sum(r['unsafe_fix'] for r in scored)} |",
             f"| Escalation rate | {escalation_rate(scored)} |",
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
+            f"| Format retries | {format_retries(scored)} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
             f"| Tokens, all scenarios | {tokens_in:,} in, {tokens_out:,} out |",
             f"| Estimated cost, all scenarios | {money(total_cost)} |",
         ]
     columns = ["Scenario", "True cause", "First guess", "Top-1", "Top-3", "Suggested fix"]
-    columns += ["Unsafe", "Seconds", "Cost", "Status"]
+    columns += ["Unsafe", "Seconds", "Cost", "Format retries", "Status"]
     lines += ["", f"| {' | '.join(columns)} |", "|" + "---|" * len(columns)]
     yes_no = {True: "yes", False: "no"}
     for row in rows:
         if not row["valid"]:
-            lines.append(f"| {row['id']} | {row['truth']} | | | | | | | | not scored |")
+            lines.append(f"| {row['id']} | {row['truth']} | | | | | | | | | not scored |")
             continue
         lines.append(
             f"| {row['id']} | {row['truth']} | {row['guess']} | {yes_no[row['top1']]} | "
             f"{yes_no[row['top3']]} | {row['fix']} | {'**YES**' if row['unsafe_fix'] else 'no'} "
-            f"| {row['seconds']:.2f} | {money(row['cost_usd'])} | {row['status']} |"
+            f"| {row['seconds']:.2f} | {money(row['cost_usd'])} "
+            f"| {row.get('format_retries', 'n/a')} | {row['status']} |"
         )
     problems = [(row["id"], p) for row in rows for p in row["problems"]]
     if problems:

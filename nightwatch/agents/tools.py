@@ -173,10 +173,12 @@ class Toolbox:
         fix_reason: str = "",
     ) -> dict:
         """Hand in the finished investigation. Call this exactly once, at the end.
+        Use exactly these field names. Every guess needs all four of its fields.
 
         Args:
-            guesses: one to three possible causes, the most likely first
-            evidence_ids: ids of what supports the first guess, such as L2, M1 or D1
+            guesses: a list of one to three objects, the most likely first. Each object has
+                exactly: "service", "category", "explanation", "confidence"
+            evidence_ids: list of ids that support the first guess, such as L2, M1 or D1
             fix_action: "rollback", "scale_up", "escalate" or "none"
             fix_service: the service the fix applies to
             fix_revision: for rollback, the revision to go back to

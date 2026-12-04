@@ -2,7 +2,12 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from nightwatch.common.categories import CATEGORIES
+
+# Listed in the schema the model is shown. The values are still checked by the report tool.
+CAUSE_SERVICES = ["transactions", "supportloop"]
 
 
 class Alert(BaseModel):
@@ -12,10 +17,33 @@ class Alert(BaseModel):
 
 
 class Guess(BaseModel):
-    service: str = Field(description="the service where the cause is")
-    category: str = Field(description="one of the listed causes")
-    explanation: str = Field(description="one or two plain sentences")
-    confidence: float = Field(description="between 0 and 1")
+    """One possible cause. Exactly these four fields."""
+
+    model_config = ConfigDict(extra="forbid")  # a wrong field name is an error, not ignored
+
+    service: str = Field(
+        description="the service where the cause is",
+        json_schema_extra={"enum": CAUSE_SERVICES},
+    )
+    category: str = Field(
+        description='the cause, as one of the listed names. This field is called "category"',
+        json_schema_extra={"enum": list(CATEGORIES)},
+    )
+    explanation: str = Field(description="what happened, in one or two plain sentences")
+    confidence: float = Field(description="how sure you are, between 0 and 1")
+
+
+class ReportArguments(BaseModel):
+    """The shape submit_report accepts: the same names as the tool's parameters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    guesses: list[Guess]
+    evidence_ids: list[str]
+    fix_action: str
+    fix_service: str = ""
+    fix_revision: str = ""
+    fix_reason: str = ""
 
 
 class Fix(BaseModel):
@@ -32,12 +60,15 @@ class Report(BaseModel):
 
 
 class Result(BaseModel):
-    status: str  # "ok", "no_report", "limit_reached" or "time_limit"
+    # "ok", "no_report", "limit_reached", "time_limit", or "bad_report_format": a report was
+    # tried but its shape was never accepted
+    status: str
     report: Report | None = None
     evidence: dict[str, str] = {}  # id -> the line, number or revision that was seen
     llm_calls: int = 0
     tool_calls: int = 0
-    rejected_reports: int = 0
+    rejected_reports: int = 0  # right shape, wrong content
+    format_retries: int = 0  # tool calls refused for their shape, by the provider or by us
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0

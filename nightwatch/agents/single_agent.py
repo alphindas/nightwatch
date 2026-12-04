@@ -22,6 +22,7 @@ from nightwatch.common.categories import CATEGORIES, FIX_ACTIONS
 from nightwatch.common.lab_filter import mentions_lab
 from nightwatch.common.telemetry import LocalTelemetry, Telemetry, make_telemetry
 
+from .format_errors import REPORT_EXAMPLE, FormatErrors
 from .report import Alert, Result, render
 from .tools import SERVICES, Toolbox
 
@@ -62,6 +63,10 @@ Possible causes:
 
 Possible fixes:
 {fixes}
+
+submit_report takes arguments of this shape. Replace each <...>. The field names must be
+exactly these (it is "category", not "cause"), and every guess needs all four:
+{REPORT_EXAMPLE}
 """
 
 
@@ -75,6 +80,7 @@ async def investigate(
         raise ValueError("the alert text gives away the chaos lab")
 
     toolbox = Toolbox(telemetry, alert, limits.tool_calls)
+    formats = FormatErrors()
     result = Result(status="no_report", model=model.model)
 
     def before_model(callback_context, llm_request):
@@ -104,6 +110,9 @@ async def investigate(
         tools=toolbox.tools(),
         before_model_callback=before_model,
         after_model_callback=after_model,
+        # A tool call with the wrong shape goes back to the model instead of ending the run.
+        on_model_error_callback=formats.on_model_error,
+        before_tool_callback=formats.before_tool,
     )
     runner = InMemoryRunner(agent=agent, app_name="nightwatch")
     session = await runner.session_service.create_session(app_name="nightwatch", user_id="oncall")
@@ -127,9 +136,12 @@ async def investigate(
     result.tool_calls = toolbox.tool_calls
     result.rejected_reports = toolbox.rejected_reports
     result.evidence = toolbox.evidence
+    result.format_retries = formats.retries
     if toolbox.report:
         result.report = toolbox.report
         result.status = "ok"
+    elif formats.report_refused and result.status != "time_limit":
+        result.status = "bad_report_format"
     return result
 
 
