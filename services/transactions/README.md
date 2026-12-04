@@ -50,6 +50,18 @@ curl -X DELETE localhost:8080/admin/chaos -H 'X-Chaos-Token: local-test'   # bac
 ```
 Failures only show when lookups arrive.
 
+### Settings used on AWS
+| Setting | Meaning |
+|---|---|
+| `QUERIES_PER_REQUEST` | queries each request makes at once. 1 by default; 8 on AWS, which stages `DB_POOL_SIZE=1` (see [chaos](../../chaos/README.md)) |
+| `ADMIN_TOKEN_PARAMETER` | Parameter Store entry holding the admin password |
+| `RUNTIME_FLAGS_PARAMETER` | Parameter Store entry through which all copies share the switches |
+
+The function's role needs `ssm:GetParameter` on both and `ssm:PutParameter` on the second
+only. NightWatch's role must get neither: the switches would tell it the answer.
+
+The image carries the AWS Lambda Web Adapter (1.1.0), which does nothing outside Lambda.
+
 ## Names in Google Cloud
 | Thing | Name |
 |---|---|
@@ -61,8 +73,8 @@ The service is **private**: deploy it with `--no-allow-unauthenticated`. Callers
 `roles/run.invoker` on it and a Google ID token (see the
 [supportloop README](../supportloop/README.md)).
 
-Run it with at most one instance, because a switch only changes the instance that receives
-it.
+On Cloud Run, run it with at most one instance, because a switch only changes the instance
+that receives it.
 
 ## Rule for NightWatch: do not let it see the answer
 The app's own logs never mention chaos, and no service setting is named after it. The

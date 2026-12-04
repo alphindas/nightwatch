@@ -18,6 +18,16 @@ class Database:
         self.pool = asyncio.Semaphore(pool_size)
         self.timeout_ms = timeout_ms
 
+    async def query_many(self, count: int, extra_ms: int = 0) -> tuple[float, float]:
+        """Run `count` queries at the same time. Returns the longest wait and longest query."""
+        results = await asyncio.gather(
+            *(self.query(extra_ms) for _ in range(count)), return_exceptions=True
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result  # after all have finished, so none is left running
+        return max(wait for wait, _ in results), max(took for _, took in results)
+
     async def query(self, extra_ms: int = 0) -> tuple[float, float]:
         """Run one query. Returns (time waiting for a connection, time querying) in ms."""
         asked = time.perf_counter()

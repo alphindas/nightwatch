@@ -3,6 +3,7 @@
 Run locally:  uvicorn services.supportloop.main:app --port 8081 --no-access-log
 """
 
+import asyncio
 import logging
 import secrets
 import time
@@ -13,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .chaos import Chaos
+from .cloud_settings import SharedFlags, parameter_client, read_secret
 from .config import load_config
 from .json_logging import setup_logging
 from .wrapper import AnswerFailed, answer
@@ -31,8 +33,8 @@ class Question(BaseModel):
     transfer_id: str | None = Field(None, pattern=r"^TRF-\d{4}$")
 
 
-def create_app(transactions_transport=None) -> FastAPI:
-    """transactions_transport lets tests call the transactions app without a network."""
+def create_app(transactions_transport=None, parameter_store=None) -> FastAPI:
+    """The arguments let tests do without a network: the transactions app, and AWS."""
     setup_logging()
     config = load_config()
     chaos = Chaos()
@@ -53,10 +55,28 @@ def create_app(transactions_transport=None) -> FastAPI:
     }
     log.info("service started", extra={"fields": {**who, **settings}})
 
+    # Only on AWS: shared switches and the password come from Parameter Store.
+    flags = None
+    admin_token = config.admin_token
+    if config.runtime_flags_parameter or config.admin_token_parameter:
+        store = parameter_store or parameter_client(config.aws_region)
+        if config.admin_token_parameter:
+            admin_token = read_secret(store, config.admin_token_parameter)
+        if config.runtime_flags_parameter:
+            flags = SharedFlags(chaos, store, config.runtime_flags_parameter)
+
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         if request.url.path in UNLOGGED_PATHS:
             return await call_next(request)
+        if flags:
+            try:
+                await asyncio.to_thread(flags.refresh)
+            except Exception as error:  # noqa: BLE001 - keep the last values and keep serving
+                log.warning(
+                    "settings refresh failed",
+                    extra={"fields": {**who, "error_type": type(error).__name__}},
+                )
 
         request.state.request_id = uuid.uuid4().hex[:12]
         fields = {**who, "request_id": request.state.request_id}
@@ -104,30 +124,43 @@ def create_app(transactions_transport=None) -> FastAPI:
     # ---------- chaos endpoint (for the chaos lab only) ----------
 
     def require_chaos_token(x_chaos_token: str = Header("")) -> None:
-        if not config.admin_token:
+        if not admin_token:
             raise HTTPException(404, "Not Found")
         # compare_digest takes the same time for right and wrong guesses.
-        if not secrets.compare_digest(x_chaos_token.encode(), config.admin_token.encode()):
+        if not secrets.compare_digest(x_chaos_token.encode(), admin_token.encode()):
             raise HTTPException(401, "wrong chaos token")
 
     admin = {"dependencies": [Depends(require_chaos_token)], "include_in_schema": False}
 
+    def shared(action, **options) -> None:
+        """Read or write the shared switches. Here a failure must be seen by the caller."""
+        if flags:
+            try:
+                action(flags, **options)
+            except Exception as error:
+                raise HTTPException(502, "cannot reach the parameter store") from error
+
     @app.get("/admin/chaos", **admin)
     def read_chaos():
+        shared(SharedFlags.refresh, force=True)
         return chaos.current.model_dump()
 
     @app.post("/admin/chaos", **admin)
     def set_chaos(changes: dict):
+        shared(SharedFlags.refresh, force=True)  # build on what the other copies have
         try:
             chaos.update(changes)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-        return read_chaos()
+        shared(SharedFlags.save)
+        return chaos.current.model_dump()
 
     @app.delete("/admin/chaos", **admin)
     def reset_chaos():
+        shared(SharedFlags.refresh, force=True)
         chaos.reset()
-        return read_chaos()
+        shared(SharedFlags.save, reset=True)
+        return chaos.current.model_dump()
 
     return app
 

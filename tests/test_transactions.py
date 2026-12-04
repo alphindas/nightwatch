@@ -28,6 +28,10 @@ SETTINGS = [
     "QUERY_CACHE_MAX_ENTRIES",
     "MEMORY_WARN_MB",
     "ADMIN_TOKEN",
+    "ADMIN_TOKEN_PARAMETER",
+    "RUNTIME_FLAGS_PARAMETER",
+    "QUERIES_PER_REQUEST",
+    "AWS_REGION",
 ]
 
 
@@ -96,7 +100,8 @@ def test_logs_never_contain_customer_or_transfer_ids(make_app):
 
 
 def test_healthy_service_logs_no_warnings_under_load(make_app):
-    client, logs = make_app()
+    # Memory is measured for the whole test process, which can be over the 400 MB default.
+    client, logs = make_app(MEMORY_WARN_MB="100000")
     assert all(r.status_code == 200 for r in send_at_once(client, 20))
     assert {e["severity"] for e in logs.entries()} == {"INFO"}
 
@@ -254,3 +259,26 @@ def test_docker_requirements_match_pyproject():
     lines = (ROOT / "services/transactions/requirements.txt").read_text().splitlines()
     pinned = [line for line in lines if line and not line.startswith("#")]
     assert pinned == pyproject["project"]["optional-dependencies"]["transactions"]
+
+
+# ---------- several queries per request (used on AWS) ----------
+
+
+def test_with_one_connection_a_single_request_queues_behind_itself(make_app):
+    """On Lambda a copy serves one request at a time, so only this makes the pool matter."""
+    client, logs = make_app(DB_POOL_SIZE="1", QUERIES_PER_REQUEST="8")
+    assert client.get(TRANSFER).status_code == 200
+    waited = logs.entries("waited for a database connection")
+    assert [entry["pool_size"] for entry in waited] == [1]
+
+
+def test_a_healthy_pool_runs_the_eight_queries_side_by_side(make_app):
+    client, logs = make_app(QUERIES_PER_REQUEST="8")
+    assert client.get(TRANSFER).status_code == 200
+    assert not logs.entries("waited for a database connection")
+
+
+def test_one_timed_out_query_fails_the_request_once(make_app):
+    client, logs = make_app(DB_TIMEOUT_MS="1", QUERIES_PER_REQUEST="8")
+    assert client.get(TRANSFER).status_code == 503
+    assert len(logs.entries("database query timed out")) == 1

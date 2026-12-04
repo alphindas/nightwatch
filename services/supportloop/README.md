@@ -51,6 +51,9 @@ itself. Not yet tried against a real function URL.
 
 [urls]: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html
 
+On AWS it also takes `ADMIN_TOKEN_PARAMETER` and `RUNTIME_FLAGS_PARAMETER`, as described for
+[transactions](../transactions/README.md). The image carries the AWS Lambda Web Adapter.
+
 ## AI metrics in the logs
 | Log message | Fields |
 |---|---|

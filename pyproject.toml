@@ -15,7 +15,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-transactions = ["fastapi==0.165.0", "pydantic==2.14.4", "uvicorn==0.55.0"]
+transactions = [
+    "botocore==1.44.18",
+    "fastapi==0.165.0",
+    "pydantic==2.14.4",
+    "uvicorn==0.55.0",
+]
 supportloop = [
     "botocore==1.44.18",
     "fastapi==0.165.0",

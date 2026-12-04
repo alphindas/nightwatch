@@ -20,9 +20,14 @@ class Config:
     # In the cloud transactions is private. "none" (local), "id_token" (Cloud Run: a Google
     # ID token) or "sigv4" (Lambda: the request is signed with supportloop's AWS role).
     transactions_auth: str
-    aws_region: str  # set automatically by Lambda; only used to sign with sigv4
+    aws_region: str  # set automatically by Lambda; used to sign calls and read parameters
     # Password for the admin switch endpoint. Empty means the endpoint is switched off.
     admin_token: str
+    # AWS only, both empty elsewhere. Names of Parameter Store entries: the first holds the
+    # password (so it never sits in the function's settings), the second the switches that
+    # every copy of the service shares.
+    admin_token_parameter: str
+    runtime_flags_parameter: str
 
 
 def read_number(name: str, default: int, lowest: int) -> int:
@@ -46,6 +51,8 @@ def load_config() -> Config:
         transactions_auth=os.getenv("TRANSACTIONS_AUTH", "none"),
         aws_region=os.getenv("AWS_REGION", ""),
         admin_token=os.getenv("ADMIN_TOKEN", ""),
+        admin_token_parameter=os.getenv("ADMIN_TOKEN_PARAMETER", ""),
+        runtime_flags_parameter=os.getenv("RUNTIME_FLAGS_PARAMETER", ""),
     )
     if config.transactions_auth not in ("none", "id_token", "sigv4"):
         raise ValueError("TRANSACTIONS_AUTH must be none, id_token or sigv4")

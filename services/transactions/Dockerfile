@@ -11,6 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY *.py ./transactions/
 
+# For AWS Lambda only: this small AWS add-on turns each Lambda event into an ordinary web
+# request to uvicorn on $PORT. Elsewhere (Cloud Run, your laptop) nothing ever starts it.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+ENV AWS_LWA_READINESS_CHECK_PATH=/health
+
 # Do not run as root.
 RUN useradd --create-home appuser
 USER appuser

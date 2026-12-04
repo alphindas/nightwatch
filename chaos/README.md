@@ -36,6 +36,56 @@ python -m chaos.runner --gcp tx-memory-leak
   most one instance.
 - **Never yet run against a real project.**
 
+## Against AWS Lambda (`--aws`)
+Not yet run against a real deployment.
+
+```bash
+export AWS_REGION=ap-southeast-2
+export AWS_PROFILE=nightwatch-investigator     # reads logs, metrics and versions
+export NIGHTWATCH_LAB_PROFILE=nightwatch-lab   # sends traffic (see infra/aws/README.md)
+export TRANSACTIONS_URL=https://<id>.lambda-url.ap-southeast-2.on.aws
+read -rs TRANSACTIONS_ADMIN_TOKEN; export TRANSACTIONS_ADMIN_TOKEN
+python -m chaos.runner --aws tx-memory-leak
+```
+Add `SUPPORTLOOP_URL` and `SUPPORTLOOP_ADMIN_TOKEN` for supportloop.
+
+**Deploys stay manual.** When a scenario needs one, the runner says what to change, waits for
+Enter, checks that the live version has exactly that change and nothing else, and at the end
+asks you to point `live` back. Publishing starts from the unpublished `$LATEST` settings,
+which still hold your last change, so set every setting each time.
+
+**What the functions need** (the runner refuses to start without the first four):
+
+| Setting | transactions | supportloop |
+|---|---|---|
+| `QUERIES_PER_REQUEST` | `8` | |
+| `MEMORY_WARN_MB` | `150` | |
+| `RUNTIME_FLAGS_PARAMETER` (for switch scenarios) | `/transactions/runtime-flags` | `/supportloop/runtime-flags` |
+| `ADMIN_TOKEN_PARAMETER`, never a plain `ADMIN_TOKEN` | `/transactions/admin-token` | `/supportloop/admin-token` |
+| Function memory | 512 MB | 512 MB |
+
+**How Lambda differs, and what the runner does about it**
+- One copy serves one request at a time, and copies come and go. Switches are therefore kept
+  in Parameter Store and read by every copy at most every 5 seconds.
+- Your account runs at most 10 copies, so traffic is 4 + 2 requests at once.
+- `tx-unbounded-cache` and `tx-memory-leak` send only transactions traffic, one request at a
+  time. Lambda does not promise these reach the same copy.
+- Before each measured phase it warms up and waits 90 seconds, to keep cold starts of the
+  warm-up out of the numbers. A cold start in the traffic itself is still measured.
+
+| Scenario | On Lambda | Needs |
+|---|---|---|
+| `tx-pool-too-small` | **staged on AWS** (see below) | a deploy by hand |
+| `tx-query-timeout`, `tx-bad-currency`, `sl-context-too-big`, `sl-prompt-regression` | same failure | a deploy by hand |
+| `tx-unbounded-cache` | one-at-a-time traffic | a deploy by hand |
+| `tx-slow-database`, `sl-provider-outage` | shared switch | a harmless deploy by hand |
+| `tx-memory-leak`, `sl-dependency-down` | shared switch | nothing by hand |
+
+**`tx-pool-too-small` is staged on AWS.** With one request per copy, nothing would ever wait
+for the pool. So on AWS every request makes 8 queries at once, in the healthy version too:
+only the pool size differs. A real service on Lambda would see this only if its requests fan
+out like that. Report its results with this note.
+
 ## The scenarios
 | Scenario | Break | Cause |
 |---|---|---|

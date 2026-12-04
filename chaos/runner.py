@@ -4,6 +4,7 @@ same traffic again, and keep what the services printed. Everything is on this ma
   python -m chaos.runner                      run and check every scenario
   python -m chaos.runner tx-bad-currency      run one
   python -m chaos.runner --gcp tx-memory-leak against your Cloud Run services (see gcp.py)
+  python -m chaos.runner --aws tx-memory-leak against your Lambda functions (see aws.py)
 """
 
 import argparse
@@ -15,6 +16,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import cycle, islice
@@ -160,22 +162,26 @@ class Service:
             self.process = None
 
 
-async def send_traffic(service, load: Load, headers=None, transport=None) -> None:
-    """`concurrency` requests are in flight at once. Failed requests are expected."""
+async def send_traffic(service, load: Load, headers=None, transport=None, auth=None) -> Counter:
+    """`concurrency` requests are in flight at once. Failed requests are expected.
+    Returns how many answers of each status came back."""
+    statuses: Counter = Counter()
     gate = asyncio.Semaphore(load.concurrency)
     async with httpx2.AsyncClient(
-        base_url=service.url, headers=headers, transport=transport, timeout=60
+        base_url=service.url, headers=headers, transport=transport, auth=auth, timeout=60
     ) as client:
 
         async def one(method, path, body):
             async with gate:
                 try:
-                    await client.request(method, path, json=body)
+                    response = await client.request(method, path, json=body)
+                    statuses[response.status_code] += 1
                 except httpx2.HTTPError:
-                    pass  # the service's own log records what went wrong
+                    statuses["no answer"] += 1  # the service's own log records what went wrong
 
         calls = islice(cycle(CALLS[service.name]), load.requests)
         await asyncio.gather(*(one(*call) for call in calls))
+    return statuses
 
 
 async def send_all_traffic(services: dict, scenario: Scenario) -> None:
@@ -306,12 +312,18 @@ async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("ids", nargs="*", help="scenario ids (default: all)")
     parser.add_argument("--out", default="evals/results/runs", help="where to keep the data")
-    parser.add_argument("--gcp", action="store_true", help="use the deployed Cloud Run services")
+    cloud = parser.add_mutually_exclusive_group()
+    cloud.add_argument("--gcp", action="store_true", help="use the deployed Cloud Run services")
+    cloud.add_argument("--aws", action="store_true", help="use the deployed Lambda functions")
     arguments = parser.parse_args()
     if arguments.gcp:
         from . import gcp  # imported here because gcp.py imports this module
 
         return await gcp.main(arguments.ids)
+    if arguments.aws:
+        from . import aws
+
+        return await aws.main(arguments.ids)
 
     batch = Path(arguments.out) / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     failed = 0

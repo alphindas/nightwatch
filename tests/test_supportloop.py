@@ -1,5 +1,3 @@
-import hashlib
-import hmac
 import importlib
 import json
 import logging
@@ -17,6 +15,7 @@ from services.supportloop import standin, transactions_client
 from services.supportloop.main import create_app
 from services.supportloop.wrapper import cost_usd
 from tests.log_collector import Collector
+from tests.sigv4_check import expected_signature
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTION = {"question": "How do I reset my password?"}
@@ -36,6 +35,8 @@ SETTINGS = [
     "TRANSACTIONS_TIMEOUT_MS",
     "TRANSACTIONS_AUTH",
     "ADMIN_TOKEN",
+    "ADMIN_TOKEN_PARAMETER",
+    "RUNTIME_FLAGS_PARAMETER",
 ]
 
 
@@ -401,34 +402,6 @@ class FakeSession:
 
 def use_credentials(monkeypatch, **session):
     monkeypatch.setattr(transactions_client, "aws_session", lambda: FakeSession(**session))
-
-
-def expected_signature(request, secret, region):
-    """AWS Signature Version 4, worked out again by hand from the request that was SENT."""
-    sent = dict(
-        part.split("=", 1)
-        for part in request.headers["authorization"].removeprefix("AWS4-HMAC-SHA256 ").split(", ")
-    )
-    names = sent["SignedHeaders"].split(";")
-    date = request.headers["x-amz-date"]
-    scope = f"{date[:8]}/{region}/lambda/aws4_request"
-    canonical = "\n".join(
-        [
-            request.method,
-            request.url.raw_path.decode(),
-            "",  # no query string
-            "".join(f"{name}:{request.headers[name]}\n" for name in names),
-            sent["SignedHeaders"],
-            hashlib.sha256(request.content).hexdigest(),
-        ]
-    )
-    to_sign = "\n".join(
-        ["AWS4-HMAC-SHA256", date, scope, hashlib.sha256(canonical.encode()).hexdigest()]
-    )
-    key = f"AWS4{secret}".encode()
-    for part in scope.split("/"):
-        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
-    return hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest(), sent
 
 
 def test_the_request_that_is_sent_carries_a_correct_signature(make_app, monkeypatch):

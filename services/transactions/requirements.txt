@@ -1,5 +1,6 @@
 # Used by the Dockerfile. Keep in step with the "transactions" list in pyproject.toml
 # (a test checks this).
+botocore==1.44.18
 fastapi==0.165.0
 pydantic==2.14.4
 uvicorn==0.55.0
