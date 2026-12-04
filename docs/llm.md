@@ -8,9 +8,9 @@ Code: `nightwatch/agents/llm.py`. One setting, `LLM_PROVIDER`:
 | `gemini_api` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
 | `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY`, and `uv pip install -e ".[groq]"` |
 
-`LLM_MODEL` overrides the model (for Groq, e.g. `openai/gpt-oss-20b`). The older name
-`NIGHTWATCH_MODEL` still works and wins if both are set. SupportLoop has its own `LLM_MODEL`
-setting, so do not export one in a shell where you also start SupportLoop by hand.
+`NIGHTWATCH_LLM_MODEL` overrides the model (for Groq, e.g. `openai/gpt-oss-20b`). The older
+name `NIGHTWATCH_MODEL` still works if the new one is not set. `LLM_MODEL` is SupportLoop's
+setting and NightWatch ignores it.
 
 **Do not give NightWatch the same provider as SupportLoop.** SupportLoop uses Groq. If both
 did, a Groq outage would break the app and the investigator at the same moment.

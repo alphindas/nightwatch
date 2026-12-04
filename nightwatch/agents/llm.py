@@ -5,9 +5,9 @@
   gemini_api  Gemini through an API key (GEMINI_API_KEY).
   groq        a model on Groq through LiteLLM (GROQ_API_KEY).
 
-LLM_MODEL picks the model; without it each provider has a default. The older name
-NIGHTWATCH_MODEL still works and wins if both are set. (SupportLoop also has an LLM_MODEL
-setting of its own: in the cloud each service has its own settings.)
+NIGHTWATCH_LLM_MODEL picks the model; without it each provider has a default. The older name
+NIGHTWATCH_MODEL still works if the new one is not set. (LLM_MODEL is SupportLoop's setting,
+and NightWatch does not read it.)
 
 SupportLoop uses Groq, so NightWatch should not: a Groq outage would then break the app and
 its investigator at the same time.
@@ -56,7 +56,8 @@ def load_llm_settings() -> LlmSettings:
     provider = os.getenv("LLM_PROVIDER") or DEFAULT_PROVIDER
     if provider not in PROVIDERS:
         raise ValueError(f"LLM_PROVIDER must be one of {PROVIDERS}, not {provider!r}")
-    model = os.getenv("NIGHTWATCH_MODEL") or os.getenv("LLM_MODEL") or DEFAULT_MODELS[provider]
+    model = os.getenv("NIGHTWATCH_LLM_MODEL") or os.getenv("NIGHTWATCH_MODEL")
+    model = model or DEFAULT_MODELS[provider]
     settings = LlmSettings(provider, model)
 
     if provider == "vertex":

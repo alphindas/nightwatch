@@ -8,7 +8,14 @@ import pytest
 from nightwatch.agents.llm import LlmSettings, cost_usd, load_llm_settings, make_model
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ["LLM_PROVIDER", "LLM_MODEL", "NIGHTWATCH_MODEL", "GCP_PROJECT_ID", "VERTEX_LOCATION"]
+NAMES = [
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "NIGHTWATCH_LLM_MODEL",
+    "NIGHTWATCH_MODEL",
+    "GCP_PROJECT_ID",
+    "VERTEX_LOCATION",
+]
 KEYS = ["GEMINI_API_KEY", "GROQ_API_KEY"]
 
 
@@ -45,14 +52,16 @@ def test_groq_goes_through_litellm():
     assert model.model == "groq/openai/gpt-oss-120b"
 
 
-def test_llm_model_picks_the_model(monkeypatch):
+def test_nightwatch_llm_model_picks_the_model(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("GROQ_API_KEY", "not-a-real-key")
     assert load_llm_settings().model == "openai/gpt-oss-120b"
-    monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("LLM_MODEL", "standin-small")  # SupportLoop's setting: not ours
+    assert load_llm_settings().model == "openai/gpt-oss-120b"
+    monkeypatch.setenv("NIGHTWATCH_MODEL", "the-older-name")
+    assert load_llm_settings().model == "the-older-name"
+    monkeypatch.setenv("NIGHTWATCH_LLM_MODEL", "openai/gpt-oss-20b")
     assert load_llm_settings().model == "openai/gpt-oss-20b"
-    monkeypatch.setenv("NIGHTWATCH_MODEL", "something-else")
-    assert load_llm_settings().model == "something-else"
 
 
 def second_call_messages(model, monkeypatch) -> list[dict]:
