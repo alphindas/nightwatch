@@ -50,7 +50,14 @@ def render(results: dict) -> str:
         "|---|---|",
         f"| Scenarios scored | {count} of {len(rows)} |",
     ]
+    limited = sum(row.get("status") == "rate_limited" for row in rows)
+    if limited:
+        lines.append(f"| Rate limited (not scored) | {limited} |")
+    if results.get("rerun_of"):
+        lines.append(f"| Rerun of failed scenarios from | {results['rerun_of']} |")
     if count:
+        waited = [row.get("wait_seconds") for row in scored]
+        total_wait = "n/a" if None in waited else f"{sum(waited):.0f} s"
         costs = [row["cost_usd"] for row in scored]
         total_cost = None if None in costs else sum(costs)
         tokens_in = sum(r["input_tokens"] for r in scored)
@@ -63,6 +70,7 @@ def render(results: dict) -> str:
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
             f"| Format retries | {format_retries(scored)} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
+            f"| Waiting for rate limits (not in time to report) | {total_wait} |",
             f"| Tokens, all scenarios | {tokens_in:,} in, {tokens_out:,} out |",
             f"| Estimated cost, all scenarios | {money(total_cost)} |",
         ]
@@ -72,7 +80,9 @@ def render(results: dict) -> str:
     yes_no = {True: "yes", False: "no"}
     for row in rows:
         if not row["valid"]:
-            lines.append(f"| {row['id']} | {row['truth']} | | | | | | | | | not scored |")
+            lines.append(
+                f"| {row['id']} | {row['truth']} | | | | | | | | | {row.get('status', 'not scored')} |"
+            )
             continue
         lines.append(
             f"| {row['id']} | {row['truth']} | {row['guess']} | {yes_no[row['top1']]} | "

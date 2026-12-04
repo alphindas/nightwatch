@@ -60,7 +60,7 @@ class Report(BaseModel):
 
 
 class Result(BaseModel):
-    # "ok", "no_report", "limit_reached", "time_limit", or "bad_report_format": a report was
+    # "ok", "no_report", "limit_reached", "time_limit", "rate_limited", or "bad_report_format": a report was
     # tried but its shape was never accepted
     status: str
     report: Report | None = None
@@ -71,7 +71,8 @@ class Result(BaseModel):
     format_retries: int = 0  # tool calls refused for their shape, by the provider or by us
     input_tokens: int = 0
     output_tokens: int = 0
-    seconds: float = 0.0
+    seconds: float = 0.0  # time to report, without any waiting for the rate limit
+    wait_seconds: float = 0.0
     model: str = ""
 
 

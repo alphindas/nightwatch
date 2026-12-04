@@ -53,6 +53,22 @@ Limits of this:
 - The model's own wrong arguments are not put back in the chat, only the reason.
 - Tested against a fake Groq server on this machine, not yet by a real call.
 
+## Rate limits (Groq free plan)
+Groq's [rate limit page](https://console.groq.com/docs/rate-limits), read 2026-12-04, lists
+for `openai/gpt-oss-120b`: 30 requests and 8,000 tokens a minute, 1,000 requests and 200,000
+tokens a day. The first full run failed on the per-minute limit.
+
+- On HTTP 429 NightWatch waits as long as Groq says (message or `retry-after`, the longer),
+  plus 1 second, and sends the same request again. This is not a new model call.
+- At most 180 seconds of such waiting per scenario; then the status is `rate_limited`, and the
+  scenario is not scored.
+- `NIGHTWATCH_TPM_BUDGET` paces requests beforehand. Sizes are estimated (4 characters a
+  token). Pacing waits do not count towards the 180 seconds.
+- All waiting is recorded apart from "time to report" and does not use up the time limit.
+- `--pause-between 60` waits between scenarios. `--rerun-failed <folder>` runs only what was
+  not scored, with the same provider and model, into a new folder.
+- Only Groq is handled this way.
+
 ## Open question: can Bedrock cross-region profiles be used on this account?
 The pending quota request is for **cross-region** tokens per minute for Nova Lite, which is
 used through the `apac.amazon.nova-lite-v1:0` profile. It may not work even if approved.

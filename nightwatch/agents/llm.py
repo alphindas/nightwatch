@@ -9,6 +9,8 @@ NIGHTWATCH_LLM_MODEL picks the model; without it each provider has a default. Th
 NIGHTWATCH_MODEL still works if the new one is not set. (LLM_MODEL is SupportLoop's setting,
 and NightWatch does not read it.)
 
+NIGHTWATCH_TPM_BUDGET (groq only) slows requests down to stay under that many tokens a minute.
+
 SupportLoop uses Groq, so NightWatch should not: a Groq outage would then break the app and
 its investigator at the same time.
 
@@ -20,6 +22,8 @@ import os
 from dataclasses import dataclass
 from datetime import date
 
+from .rate_limit import Pacer, estimate_tokens, send
+
 PROVIDERS = ("vertex", "gemini_api", "groq")
 DEFAULT_PROVIDER = "vertex"
 DEFAULT_MODELS = {
@@ -28,7 +32,8 @@ DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
 }
 
-# US dollars per million (input, output) tokens, standard tier, checked 2026-12-03.
+# US dollars per million (input, output) tokens, standard tier, checked 2026-12-03
+# (Groq again 2026-12-04).
 # Gemini: the Gemini API price page (the Vertex AI price page could not be read, so Vertex
 # costs are estimates from these). Output includes "thinking" tokens. Groq: its models page.
 PRICES = {
@@ -50,6 +55,7 @@ class LlmSettings:
     project: str = ""
     location: str = "global"
     api_key: str = ""
+    tpm_budget: int = 0  # 0 means no pacing
 
 
 def load_llm_settings() -> LlmSettings:
@@ -71,6 +77,10 @@ def load_llm_settings() -> LlmSettings:
     settings.api_key = os.getenv(key_name, "")
     if not settings.api_key:
         raise ValueError(f"LLM_PROVIDER={provider} needs {key_name}")
+    if provider == "groq":
+        settings.tpm_budget = int(os.getenv("NIGHTWATCH_TPM_BUDGET") or 0)
+        if settings.tpm_budget < 0:
+            raise ValueError("NIGHTWATCH_TPM_BUDGET must not be negative")
     return settings
 
 
@@ -79,18 +89,26 @@ def without_reasoning(message: dict) -> dict:
     return {name: value for name, value in message.items() if name != "reasoning_content"}
 
 
-def make_groq_client():
-    """A LiteLLM client for Google ADK that sends Groq only what it accepts.
+def make_groq_client(tpm_budget: int = 0):
+    """A LiteLLM client for Google ADK that sends Groq only what it accepts, and no faster
+    than its rate limit allows (see rate_limit.py).
 
     gpt-oss returns its reasoning, and ADK sends it back with the chat history as
     "reasoning_content". Groq refuses that with a 400 error on the second call.
     """
     from google.adk.models.lite_llm import LiteLLMClient  # needs the "groq" extra
 
+    pacer = Pacer(tpm_budget)
+
     class GroqClient(LiteLLMClient):
         async def acompletion(self, model, messages, tools, **kwargs):
             messages = [without_reasoning(message) for message in messages]
-            return await super().acompletion(model, messages, tools, **kwargs)
+            parent = super().acompletion
+            return await send(
+                lambda: parent(model, messages, tools, **kwargs),
+                estimate_tokens(messages, tools),
+                pacer,
+            )
 
     return GroqClient()
 
@@ -107,11 +125,12 @@ def make_model(settings: LlmSettings):
         return LiteLlm(
             model=f"groq/{settings.model}",
             api_key=settings.api_key,
-            num_retries=2,  # for rate limits and network trouble
+            num_retries=2,  # for network trouble
             # Not for a refused request (HTTP 400): LiteLLM would silently send it twice
-            # more, outside the agent's cap on model calls.
-            retry_policy=RetryPolicy(BadRequestErrorRetries=0),
-            llm_client=make_groq_client(),
+            # more, outside the agent's cap on model calls. Not for rate limits (429): it
+            # retries at once, so rate_limit.py waits and retries instead.
+            retry_policy=RetryPolicy(BadRequestErrorRetries=0, RateLimitErrorRetries=0),
+            llm_client=make_groq_client(settings.tpm_budget),
         )
 
     from google.adk.models.google_llm import Gemini
@@ -131,6 +150,7 @@ def make_model(settings: LlmSettings):
 def cost_usd(model: str, input_tokens: int, output_tokens: int, day: date | None = None):
     """Estimated cost, or None for a model with no known price (never pretend it is free)."""
     day = day or date.today()
+    model = model.removeprefix("groq/")  # LiteLLM's name for it
     prices = PRICES.get(model)
     if day >= PRICE_CHANGE_DAY:
         prices = PRICES_AFTER_CHANGE.get(model, prices)

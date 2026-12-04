@@ -23,6 +23,7 @@ from nightwatch.common.lab_filter import mentions_lab
 from nightwatch.common.telemetry import LocalTelemetry, Telemetry, make_telemetry
 
 from .format_errors import REPORT_EXAMPLE, FormatErrors
+from .rate_limit import RateLimited, Waits, current_waits
 from .report import Alert, Result, render
 from .tools import SERVICES, Toolbox
 
@@ -35,6 +36,7 @@ class Limits:
     tool_calls: int = 12  # reading tools; handing in the report is always allowed
     total_tokens: int = 200_000
     seconds: float = 240  # long enough to sit out a Cloud Logging rate limit
+    rate_limit_wait: float = 180  # most seconds spent waiting after the model's 429s
 
 
 def instruction() -> str:
@@ -119,8 +121,12 @@ async def investigate(
     message = f"Alert on {alert.service} at {alert.time:%Y-%m-%d %H:%M:%S} UTC: {alert.summary}"
 
     started = time.perf_counter()
+    waits = Waits(cap=limits.rate_limit_wait)
+    token = current_waits.set(waits)
     try:
-        async with asyncio.timeout(limits.seconds):
+        async with asyncio.timeout(limits.seconds) as deadline:
+            # Waiting for the rate limit does not use up the time limit.
+            waits.on_wait = lambda seconds: deadline.reschedule(deadline.when() + seconds)
             events = runner.run_async(
                 user_id="oncall",
                 session_id=session.id,
@@ -131,7 +137,13 @@ async def investigate(
                 pass
     except TimeoutError:
         result.status = "time_limit"
-    result.seconds = round(time.perf_counter() - started, 3)
+    except RateLimited:
+        result.status = "rate_limited"
+    finally:
+        current_waits.reset(token)
+    elapsed = time.perf_counter() - started
+    result.wait_seconds = round(waits.total, 3)
+    result.seconds = round(max(elapsed - waits.total, 0), 3)
 
     result.tool_calls = toolbox.tool_calls
     result.rejected_reports = toolbox.rejected_reports
@@ -140,7 +152,7 @@ async def investigate(
     if toolbox.report:
         result.report = toolbox.report
         result.status = "ok"
-    elif formats.report_refused and result.status != "time_limit":
+    elif formats.report_refused and result.status not in ("time_limit", "rate_limited"):
         result.status = "bad_report_format"
     return result
 
