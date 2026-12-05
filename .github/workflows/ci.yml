@@ -1,0 +1,29 @@
+# Lint, tests and the evals with the FAKE model, all on the runner itself.
+# No secrets, no cloud and no real model. The fake model's scores are not results: this
+# only shows that the machinery still works.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,groq,transactions,supportloop]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+      - run: python -m evals.runner
+      - run: python -m evals.require_all_scored
