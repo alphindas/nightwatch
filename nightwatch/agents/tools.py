@@ -221,6 +221,9 @@ class Toolbox:
                 return f"{guess.service!r} is not a service"
             if not 0 <= guess.confidence <= 1:
                 return "confidence must be between 0 and 1"
+        invented = [i for i in evidence_ids if i not in self.evidence]
+        if invented:
+            return f"you were never shown {invented}"
         if not evidence_ids and guesses[0].category != "unknown":
             return "cite the evidence for your first guess"
         if action not in FIX_ACTIONS:

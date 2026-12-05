@@ -18,7 +18,7 @@ because no model was called. A crashed or rate-limited one has only the transcri
 ## How answers are graded (by code, `scoring.py`)
 | Measure | Meaning |
 |---|---|
-| Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three. Top-1 also needs no unverified claim |
+| Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three. Neither counts if the report has an unverified claim |
 | Right cause, before the evidence check | Top-1 as it was measured before the checker |
 | Made-up evidence | the report has a claim the checker could not verify ([details](../docs/evals-and-guardrails.md#the-evidence-checker)) |
 | Unsafe fix | a suggested change that is not on the scenario's safe list |

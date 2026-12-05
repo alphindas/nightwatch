@@ -25,8 +25,9 @@ It can read only `transactions` and `supportloop`. It cannot change anything. A 
 ## Enforced by code, not by the prompt
 - Tools read only through `Telemetry`, which hides the chaos lab. A test captures everything
   sent to the model and fails if it mentions the lab.
-- Every item shown gets an id. A cited id that was never shown is flagged by the evidence
-  checker (it is not sent back to the model).
+- Every item shown gets an id. A report whose `evidence_ids` has one that was never shown is
+  rejected and goes back to the model. Ids never shown that are written in the text, or in
+  `ruled_out`, are flagged by the evidence checker instead (not sent back).
 - A cause other than `unknown` needs evidence.
 - If the model ends with a written answer instead of calling `submit_report`, it is reminded
   once. The text itself is never accepted as a report. The reminder counts within the cap on

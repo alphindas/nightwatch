@@ -55,7 +55,7 @@ def test_past_the_cap_the_scenario_is_rate_limited_and_can_be_rerun(tmp_path, gr
 
     row = results["scenarios"][0]
     assert (row["status"], row["valid"]) == ("rate_limited", False)
-    assert slept == [51.0] * 3 and len(received) == 4  # a fourth wait would pass 180 s
+    assert slept == [51.0] * 5 and len(received) == 6  # a sixth wait would pass the 300 s
     table = scoreboard.render(results)
     assert "| Rate limited (not scored) | 1 |" in table and "| rate_limited |" in table
 

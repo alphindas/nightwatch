@@ -67,10 +67,11 @@ tokens a day. The first full run failed on the per-minute limit.
 
 - On HTTP 429 NightWatch waits as long as Groq says (message or `retry-after`, the longer),
   plus 1 second, and sends the same request again. This is not a new model call.
-- At most 180 seconds of such waiting per scenario; then the status is `rate_limited`, and the
+- At most 180 seconds of such waiting per investigation, and 300 seconds in the eval runner
+  (since 2026-12-05; earlier runs used 180). After that the status is `rate_limited`, and the
   scenario is not scored.
 - `NIGHTWATCH_TPM_BUDGET` paces requests beforehand. Sizes are estimated (4 characters a
-  token). Pacing waits do not count towards the 180 seconds.
+  token). Pacing waits do not count towards that cap.
 - All waiting is recorded apart from "time to report" and does not use up the time limit.
 - `--pause-between 60` waits between scenarios. `--rerun-failed <folder>` runs only what was
   not scored, with the same provider and model, into a new folder.

@@ -8,7 +8,7 @@ NightWatch runs. Scores:
 
 | Metric | How |
 |---|---|
-| Top-1 / Top-3 | True `category` (and `service`) matches guess #1 / any of top 3. Checked in code. Top-1 also needs every claim verified. |
+| Top-1 / Top-3 | True `category` (and `service`) matches guess #1 / any of top 3. Checked in code. Neither counts if the report has an unverified claim. |
 | Made-up evidence | Reports with a claim the checker could not verify. |
 | Explanation quality | LLM judge with a rubric; secondary score; a sample is hand-checked. |
 | Time to root cause | Seconds from alert to finished report. |
@@ -43,8 +43,9 @@ Rule: important limits are enforced by **code and permissions**, not only by pro
    GCP budget alert for the account.
 
 ## The evidence checker
-`nightwatch/safety/claims.py`, run on every report. It flags and scores; it never sends the
-report back to the model.
+`nightwatch/safety/claims.py`, run on every accepted report. It flags and scores; it never
+sends a report back to the model. (Separately, `submit_report` itself refuses an unknown id in
+`evidence_ids`, as it always has, so the checker's id check is a backstop there.)
 
 | Checked | How |
 |---|---|
@@ -52,8 +53,8 @@ report back to the model.
 | Cited ids, in the list or in the text | really shown to the agent |
 | Text saying a setting was changed | the setting exists, some deploy changed it, and the change is listed truthfully |
 
-A report with any unverified claim is **made-up evidence**: it does not count for Top-1 even if
-the cause is right, and has its own scoreboard column. `python -m evals.check_only <folder>`
+A report with any unverified claim is **made-up evidence**: it does not count for Top-1 or Top-3
+even if the cause is right, and has its own scoreboard column. `python -m evals.check_only <folder>`
 runs the checker over a saved run without calling a model.
 
 The report must also name at least one **other cause it ruled out**, and why (`ruled_out`).

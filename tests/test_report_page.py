@@ -29,13 +29,12 @@ def make(tmp_path, steps):
 def test_the_page_shows_the_investigation_and_escapes_everything(tmp_path):
     steps = [
         ("get_logs", {"service": "transactions"}),
-        submit(evidence_ids=["L1", "L99"], ruled_out=[OTHER]),
+        submit(evidence_ids=["L1"], fix_reason="See L99.", ruled_out=[OTHER]),
     ]
     html = report_page.page(read(make(tmp_path, steps)))
     for expected in (
         "get_logs",
         "1 results: L1 to L1",
-        "NEVER SHOWN",
         "cites L99",
         "No slow queries.",
         "human approval",

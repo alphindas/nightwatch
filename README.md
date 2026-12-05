@@ -101,6 +101,8 @@ reports.
 ### After the fixes
 **Not measured yet.** The evidence checker, the one-time reminder and the ruled-out
 alternative were added after the runs above, and have only run with fake and scripted models.
+That run will also wait up to 300 s per scenario for the rate limit, against 180 s before, so
+fewer scenarios may go unreported or unscored for that reason alone.
 
 | Measure | 5 Dec baseline | After the fixes |
 |---|---|---|

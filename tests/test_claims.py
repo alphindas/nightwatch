@@ -108,12 +108,12 @@ def test_old_reports_are_only_faulted_for_false_claims(telemetry):
 
 
 def test_a_flag_is_reported_and_the_model_is_not_asked_again(telemetry):
-    model = ScriptedLlm(steps=[submit(evidence_ids=["L99"]), "should never be asked"])
+    model = ScriptedLlm(steps=[submit(fix_reason="See L99."), "should never be asked"])
     result = run_agent(telemetry, model)
     assert (result.status, result.llm_calls, result.rejected_reports) == ("ok", 1, 0)
     assert result.unverified_claims == ["cites L99, which was never shown"]
     text = render(ALERT, result)
-    assert "WARNING: unverified claims" in text and "NEVER SHOWN" in text
+    assert "WARNING: unverified claims" in text
 
 
 def test_listed_changes_arrive_through_the_tool(telemetry):
@@ -146,10 +146,11 @@ def test_a_right_cause_with_made_up_evidence_does_not_count():
     assert (clean["top1"], clean["cause_right"], clean["made_up"]) == (True, True, False)
     flagged = score(report, target, ["cites L9, which was never shown"])
     assert (flagged["top1"], flagged["cause_right"], flagged["made_up"]) == (False, True, True)
+    assert clean["top3"] and not flagged["top3"]
 
 
 def test_scoreboard_and_check_only(tmp_path):
-    model = ScriptedLlm(steps=[submit(evidence_ids=["L99"])])
+    model = ScriptedLlm(steps=[submit(fix_reason="See L99.")])
     folder = tmp_path / "run"
     results = asyncio.run(runner.run_evals([scenario("tx-bad-currency")], model, "x", folder))
     board = scoreboard.render(results)

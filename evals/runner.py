@@ -28,6 +28,10 @@ from nightwatch.common.telemetry import LocalTelemetry
 from . import scoreboard
 from .scoring import score
 
+# More patient than the agent's own default (180 s): on 2026-12-05 two scenarios reached
+# 179.9 s, and the report schema has grown since.
+RATE_LIMIT_WAIT = 300
+
 
 async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
     row = {
@@ -47,8 +51,9 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
     alert = Alert(service=scenario.alert.service, summary=scenario.alert.summary, time=run.end)
     transcript = Transcript(folder / f"{scenario.id}.transcript.jsonl")
     try:
+        limits = Limits(rate_limit_wait=RATE_LIMIT_WAIT)
         result = await investigate(
-            alert, LocalTelemetry(run.data_dir), model, transcript=transcript
+            alert, LocalTelemetry(run.data_dir), model, limits, transcript=transcript
         )
     except Exception as error:  # noqa: BLE001  e.g. the provider refused: record, carry on
         reason = mask_text(str(error))[:300]
