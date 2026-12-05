@@ -34,7 +34,7 @@ def kinds(entries):
 STEPS = [
     ("get_logs", {"service": "transactions"}),
     ("get_deploys", {"service": "transactions"}),
-    submit(evidence_ids=["L99"]),  # rejected, so there is also an error to record
+    submit(fix_action="delete"),  # rejected, so there is also an error to record
     submit(evidence_ids=["L1"]),
 ]
 
@@ -63,7 +63,7 @@ def test_everything_said_in_both_directions_is_saved(tmp_path, telemetry):
     ]
     assert replies[0]["results"][0]["message"] == "database query timed out"
     assert "changed_from_previous" in replies[1]["results"][0]
-    assert "you were never shown ['L99']" in replies[2]["error"]
+    assert "'delete' is not one of" in replies[2]["error"]
     assert replies[3] == {"status": "report received"}
 
     end = entries[-1]["result"]

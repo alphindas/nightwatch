@@ -20,7 +20,9 @@ from .report import ReportArguments
 REPORT_EXAMPLE = """{"guesses": [{"service": "<service>", "category": "<one of the possible causes>",
               "explanation": "<one or two sentences>", "confidence": <0 to 1>}],
  "evidence_ids": ["<id you were shown>"],
- "fix_action": "<one of the possible fixes>", "fix_reason": "<why>"}"""
+ "fix_action": "<one of the possible fixes>", "fix_reason": "<why>",
+ "setting_changes": [{"service": "<service>", "revision": "<revision>", "setting": "<name>",
+                      "before": "<old value>", "after": "<new value>"}]}"""
 
 MAX_REASON = 600
 FAILED_TOOL = re.compile(r"parameters for tool (\w+) did not match")

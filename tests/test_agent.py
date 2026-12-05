@@ -108,7 +108,6 @@ def test_agent_can_only_read_and_report(telemetry):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"evidence_ids": ["L99"]},
         {"guesses": []},
         {"guesses": [{"service": "x", "category": "unknown", "explanation": "-", "confidence": 0}]},
         {

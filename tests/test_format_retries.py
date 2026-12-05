@@ -14,7 +14,7 @@ import pytest
 from evals import runner, scoreboard
 from nightwatch.agents.format_errors import REPORT_EXAMPLE, provider_refusal, report_shape_problem
 from nightwatch.agents.llm import LlmSettings, make_model
-from nightwatch.agents.report import Alert, Guess, ReportArguments
+from nightwatch.agents.report import Alert, Guess, ReportArguments, SettingChange
 from nightwatch.agents.single_agent import instruction, investigate
 from nightwatch.agents.tools import Toolbox
 from nightwatch.common.categories import CATEGORIES
@@ -173,8 +173,8 @@ def test_wrong_field_names_are_never_silently_accepted(tmp_path, changes, said):
 
 
 def test_a_fixed_shape_with_bad_content_is_not_called_a_format_problem(tmp_path):
-    invented = submit(evidence_ids=["L99"])
-    model = ScriptedLlm(steps=[submit(guesses=[WRONG_GUESS]), invented, "I give up"])
+    not_allowed = submit(fix_action="delete")
+    model = ScriptedLlm(steps=[submit(guesses=[WRONG_GUESS]), not_allowed, "I give up"])
     result = run_agent(tmp_path, model)
     assert (result.status, result.format_retries, result.rejected_reports) == ("no_report", 1, 1)
 
@@ -195,7 +195,7 @@ def test_a_scenario_with_a_bad_report_is_scored_not_crashed(tmp_path):
     }
     table = scoreboard.render(results)
     assert "| Format retries | 12 |" in table
-    assert "| 10 | bad_report_format |" in table
+    assert "| 10 | no | bad_report_format |" in table
     old = {k: v for k, v in row.items() if k != "format_retries"}
     assert "| Format retries | n/a |" in scoreboard.render({**results, "scenarios": [old]})
 
@@ -207,7 +207,8 @@ def test_the_example_and_the_schema_use_the_same_names():
     assert REPORT_EXAMPLE in instruction()
     guess_names = set(Guess.model_fields)
     names = set(re.findall(r'"(\w+)":', REPORT_EXAMPLE))
-    assert names == guess_names | {"guesses", "evidence_ids", "fix_action", "fix_reason"}
+    top = {"guesses", "evidence_ids", "fix_action", "fix_reason", "setting_changes"}
+    assert names == guess_names | top | set(SettingChange.model_fields)
     parameters = set(inspect.signature(Toolbox.submit_report).parameters)
     assert set(ReportArguments.model_fields) == parameters - {"self", "tool_context"}
 

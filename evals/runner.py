@@ -61,6 +61,10 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
         row["problems"] = ["rate_limited: the provider's limit stopped the investigation"]
         return row
 
+    if result.claim_check_error:
+        row["problems"] = [f"claims could not be checked: {result.claim_check_error}"]
+        return row
+
     best = result.report.guesses[0] if result.report else None
     fix = result.report.fix if result.report else None
     row |= {
@@ -78,7 +82,8 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
         "cost_usd": cost_usd(result.model, result.input_tokens, result.output_tokens),
-        **score(result.report, scenario),
+        **score(result.report, scenario, result.unverified_claims),
+        "unverified_claims": result.unverified_claims,
     }
     (folder / f"{scenario.id}.md").write_text(render(alert, result))
     return row

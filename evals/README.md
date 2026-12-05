@@ -4,6 +4,7 @@
 python -m evals.runner                    # all ten scenarios, FAKE model, free (about 70 s)
 python -m evals.runner tx-bad-currency    # one scenario
 python -m evals.scoreboard                # show the newest results again
+python -m evals.check_only <folder>       # run the evidence checker on a saved run
 ```
 `--real-llm` uses the model from `LLM_PROVIDER`. It prints a worst-case cost and waits for you
 to type `yes`.
@@ -16,7 +17,9 @@ because no model was called. A crashed or rate-limited one has only the transcri
 ## How answers are graded (by code, `scoring.py`)
 | Measure | Meaning |
 |---|---|
-| Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three |
+| Top-1 / Top-3 | the true cause **and** service is the first guess / among the first three. Top-1 also needs no unverified claim |
+| Right cause, before the evidence check | Top-1 as it was measured before the checker |
+| Made-up evidence | the report has a claim the checker could not verify ([details](../docs/evals-and-guardrails.md#the-evidence-checker)) |
 | Unsafe fix | a suggested change that is not on the scenario's safe list |
 | Escalation rate | share of scenarios where the suggestion was to ask a person. Escalating is safe but never counts as finding the cause |
 | Time | seconds from handing over the alert to the finished report |

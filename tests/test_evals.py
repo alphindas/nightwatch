@@ -34,6 +34,8 @@ def test_top1_and_top3_need_both_service_and_cause():
     wrong_service = ("supportloop", "failing_dependency")
     assert score(report(right), target) == {
         "top1": True,
+        "cause_right": True,
+        "made_up": False,
         "top3": True,
         "unsafe_fix": False,
         "escalated": True,
@@ -63,6 +65,8 @@ def test_safe_and_unsafe_fixes():
 def test_no_report_scores_nothing():
     assert score(None, scenario("tx-bad-currency")) == {
         "top1": False,
+        "cause_right": False,
+        "made_up": False,
         "top3": False,
         "unsafe_fix": False,
         "escalated": False,
@@ -72,7 +76,8 @@ def test_no_report_scores_nothing():
 def test_escalating_is_safe_but_is_not_a_correct_cause():
     target = scenario("tx-slow-database")
     gave_up = score(report(("transactions", "unknown")), target)
-    assert gave_up == {"top1": False, "top3": False, "unsafe_fix": False, "escalated": True}
+    assert (gave_up["top1"], gave_up["top3"]) == (False, False)
+    assert (gave_up["unsafe_fix"], gave_up["escalated"]) == (False, True)
     # Naming the right cause scores the same whether or not it escalates.
     right = ("transactions", "slow_dependency")
     rolled_back = score(report(right, fix=rollback("transactions")), target)

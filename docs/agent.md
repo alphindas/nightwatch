@@ -25,7 +25,8 @@ It can read only `transactions` and `supportloop`. It cannot change anything. A 
 ## Enforced by code, not by the prompt
 - Tools read only through `Telemetry`, which hides the chaos lab. A test captures everything
   sent to the model and fails if it mentions the lab.
-- Every item shown gets an id. A report citing an id that was never shown is rejected.
+- Every item shown gets an id. A cited id that was never shown is flagged by the evidence
+  checker (it is not sent back to the model).
 - A cause other than `unknown` needs evidence.
 - Limits per investigation: 10 model calls, 12 reading tool calls, 200,000 tokens, 240 seconds.
 - Long log strings are cut at 300 characters.
@@ -58,6 +59,6 @@ Limits: a request that is sent again after a rate limit is recorded once, and on
 time waited is kept.
 
 ## Not done yet
-- Checking that cited evidence really supports the claim, and defences against instructions
+- Checking that real, cited evidence actually supports the claim, and defences against instructions
   planted in logs (Phase 3). Today the tool results are only labelled as untrusted.
 - Saying "not sure" below a confidence threshold (Phase 2).

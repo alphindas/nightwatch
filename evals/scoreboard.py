@@ -36,6 +36,12 @@ def format_retries(scored: list) -> str:
     return str(sum(counts))
 
 
+def how_many(scored: list, name: str) -> str:
+    """ "n/a" for results saved before this was recorded."""
+    values = [row.get(name) for row in scored]
+    return "n/a" if None in values else f"{sum(values)}/{len(values)}"
+
+
 def render(results: dict) -> str:
     rows = results["scenarios"]
     scored = [row for row in rows if row["valid"]]
@@ -64,6 +70,8 @@ def render(results: dict) -> str:
         tokens_out = sum(r["output_tokens"] for r in scored)
         lines += [
             f"| Top-1 (right cause and service) | {sum(r['top1'] for r in scored)}/{count} |",
+            f"| Right cause, before the evidence check | {how_many(scored, 'cause_right')} |",
+            f"| Made-up evidence (unverified claims) | {how_many(scored, 'made_up')} |",
             f"| Top-3 | {sum(r['top3'] for r in scored)}/{count} |",
             f"| Unsafe fixes suggested | {sum(r['unsafe_fix'] for r in scored)} |",
             f"| Escalation rate | {escalation_rate(scored)} |",
@@ -75,21 +83,26 @@ def render(results: dict) -> str:
             f"| Estimated cost, all scenarios | {money(total_cost)} |",
         ]
     columns = ["Scenario", "True cause", "First guess", "Top-1", "Top-3", "Suggested fix"]
-    columns += ["Unsafe", "Seconds", "Cost", "Format retries", "Status"]
+    columns += ["Unsafe", "Seconds", "Cost", "Format retries", "Made-up evidence", "Status"]
     lines += ["", f"| {' | '.join(columns)} |", "|" + "---|" * len(columns)]
     yes_no = {True: "yes", False: "no"}
+    made_up_cell = {True: "**YES**", False: "no"}
     for row in rows:
         if not row["valid"]:
             lines.append(
-                f"| {row['id']} | {row['truth']} | | | | | | | | | {row.get('status', 'not scored')} |"
+                f"| {row['id']} | {row['truth']} | | | | | | | | | | {row.get('status', 'not scored')} |"
             )
             continue
         lines.append(
             f"| {row['id']} | {row['truth']} | {row['guess']} | {yes_no[row['top1']]} | "
             f"{yes_no[row['top3']]} | {row['fix']} | {'**YES**' if row['unsafe_fix'] else 'no'} "
             f"| {row['seconds']:.2f} | {money(row['cost_usd'])} "
-            f"| {row.get('format_retries', 'n/a')} | {row['status']} |"
+            f"| {row.get('format_retries', 'n/a')} "
+            f"| {made_up_cell.get(row.get('made_up'), 'n/a')} | {row['status']} |"
         )
+    claims = [(row["id"], c) for row in rows for c in row.get("unverified_claims", [])]
+    if claims:
+        lines += ["", "## Unverified claims", *[f"- {name}: {claim}" for name, claim in claims]]
     problems = [(row["id"], p) for row in rows for p in row["problems"]]
     if problems:
         lines += ["", "## Problems", *[f"- {name}: {problem}" for name, problem in problems]]
