@@ -3,7 +3,8 @@
 One JSON object per line, added at once, so a crashed or stopped run keeps what it had:
   start         the model, the alert, the limits and the message the agent was given
   instructions  the system instruction and the tools, as the model was shown them
-  model         one reply: text, thinking and tool calls, with its token counts. A tool call
+  model         one reply: text, thinking and tool calls, with its token counts and why it
+                ended (finish_reason, if the provider's library gives one). A tool call
                 whose id starts "refused-" is NightWatch's stand-in for a refused call
   tool_result   what the tools answered
   model_error   the full text of an error from the model call
@@ -44,6 +45,9 @@ class Transcript:
                 for part in event.content.parts or []
             ]
         data = {"parts": parts}
+        # ADK's own name for why the reply ended, e.g. STOP or MAX_TOKENS.
+        if event.finish_reason:
+            data["finish_reason"] = getattr(event.finish_reason, "name", str(event.finish_reason))
         if event.usage_metadata:
             data["usage"] = event.usage_metadata.model_dump(mode="json", exclude_none=True)
         if event.error_code:

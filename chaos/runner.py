@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import cycle, islice
 from pathlib import Path
@@ -26,6 +26,7 @@ import httpx2
 
 from nightwatch.common.telemetry import LocalTelemetry, Telemetry, parse_time
 
+from .clock import ClockWatch
 from .scenario import SERVICES, Evidence, Load, Scenario, load_scenarios
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,6 +82,9 @@ class ScenarioRun:
     start: datetime
     break_time: datetime
     end: datetime  # also the moment the alert fires
+    clock_jumps: list[float] = field(default_factory=list)  # seconds, while it ran
+    # Requests sent to each service in each half. Only known for local runs.
+    loads: dict[str, int] = field(default_factory=dict)
 
 
 def free_port() -> int:
@@ -212,35 +216,44 @@ async def run_scenario(scenario: Scenario, data_dir: Path) -> ScenarioRun:
     services = {name: Service(name, data_dir, token) for name in SERVICES}
     started = datetime.now(UTC)
     long_ago = started - timedelta(days=1)
-    try:
-        transactions = services["transactions"]
-        transactions.deploy(HEALTHY_SETTINGS["transactions"], long_ago)
-        services["supportloop"].deploy(
-            {**HEALTHY_SETTINGS["supportloop"], "TRANSACTIONS_URL": transactions.url}, long_ago
-        )
-        if scenario.harmless_deploy:
-            change = scenario.harmless_deploy
-            services[change.service].deploy(
-                change.settings, started - HEALTHY_SHIFT - timedelta(minutes=5)
+    with ClockWatch() as clock:
+        try:
+            transactions = services["transactions"]
+            transactions.deploy(HEALTHY_SETTINGS["transactions"], long_ago)
+            services["supportloop"].deploy(
+                {**HEALTHY_SETTINGS["supportloop"], "TRANSACTIONS_URL": transactions.url}, long_ago
             )
-        await send_all_traffic(services, scenario)
+            if scenario.harmless_deploy:
+                change = scenario.harmless_deploy
+                services[change.service].deploy(
+                    change.settings, started - HEALTHY_SHIFT - timedelta(minutes=5)
+                )
+            await send_all_traffic(services, scenario)
 
-        break_time = datetime.now(UTC)
-        if scenario.deploy:
-            services[scenario.deploy.service].deploy(scenario.deploy.settings, break_time)
-        else:
-            services[scenario.switch.service].switch(scenario.switch.values)
-        await send_all_traffic(services, scenario)
-        end = datetime.now(UTC)
-    finally:
-        for service in services.values():
-            service.stop()
+            break_time = datetime.now(UTC)
+            if scenario.deploy:
+                services[scenario.deploy.service].deploy(scenario.deploy.settings, break_time)
+            else:
+                services[scenario.switch.service].switch(scenario.switch.values)
+            await send_all_traffic(services, scenario)
+            end = datetime.now(UTC)
+        finally:
+            for service in services.values():
+                service.stop()
 
     for service in services.values():
         move_back(service.log_path, break_time)
     revisions = [revision for service in services.values() for revision in service.revisions]
     (data_dir / "deploys.json").write_text(json.dumps(revisions, indent=2))
-    return ScenarioRun(data_dir, started - HEALTHY_SHIFT, break_time, end)
+    loads = {**DEFAULT_LOAD, **scenario.traffic}
+    return ScenarioRun(
+        data_dir,
+        started - HEALTHY_SHIFT,
+        break_time,
+        end,
+        clock_jumps=clock.jumps,
+        loads={name: loads[name].requests for name in SERVICES},
+    )
 
 
 # ---------- checking that a run really shows what the scenario says it shows ----------
@@ -298,9 +311,37 @@ async def check_evidence(telemetry: Telemetry, run: ScenarioRun, evidence: Evide
     return None
 
 
+LOAD_SLACK = 0.1  # how far off a count may be before it is "clearly wrong"
+
+
+async def check_load(telemetry: Telemetry, run: ScenarioRun) -> list[str]:
+    """Each half must show about as many finished requests as were sent. transactions also
+    answers supportloop, so it may show up to that many more."""
+    problems = []
+    halves = {
+        "healthy": (run.start, run.break_time - timedelta(microseconds=1)),
+        "broken": (run.break_time, run.end),
+    }
+    for name, sent in run.loads.items():
+        extra = run.loads.get("supportloop", 0) if name == "transactions" else 0
+        for half, (start, end) in halves.items():
+            points = await telemetry.get_metric(name, "request_count", start, end)
+            seen = sum(point.value for point in points)
+            if not sent * (1 - LOAD_SLACK) <= seen <= (sent + extra) * (1 + LOAD_SLACK):
+                expected = f"{sent} to {sent + extra}" if extra else f"{sent}"
+                problems.append(
+                    f"{name} shows {seen:g} requests in the {half} half, expected {expected}"
+                )
+    return problems
+
+
 async def check_run(telemetry: Telemetry, run: ScenarioRun, scenario: Scenario) -> list[str]:
     """Problems that make a run unfit for scoring. An empty list means it is fine."""
     problems = []
+    if run.clock_jumps:
+        jumps = ", ".join(f"{jump:+.2f} s" for jump in run.clock_jumps[:5])
+        problems.append(f"the machine's clock jumped during the run ({jumps}): run it again")
+    problems += await check_load(telemetry, run)
     for evidence in scenario.expected_evidence:
         problem = await check_evidence(telemetry, run, evidence)
         if problem:

@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from chaos.runner import ScenarioRun, check_run, run_scenario
+from chaos.clock import ClockWatch
+from chaos.runner import ScenarioRun, check_load, check_run, run_scenario
 from chaos.scenario import Scenario, load_scenarios
 from nightwatch.common.categories import CATEGORIES
 from nightwatch.common.telemetry import METRIC_NAMES, LocalTelemetry
@@ -143,3 +144,65 @@ def test_filtered_setting_and_missing_evidence_fail(tmp_path):
     assert "removed by the filter" in problems[0]
     assert "never appeared" in problems[1]
     assert "did not rise" in problems[2]
+
+
+# ---------- clock jumps and request counts ----------
+
+
+def scenario_with_no_evidence():
+    return SCENARIOS[0].model_copy(update={"expected_evidence": []})
+
+
+def test_a_clock_step_is_noticed_and_steady_time_is_not():
+    readings = {"wall": 1000.0, "steady": 50.0}
+    watch = ClockWatch(wall=lambda: readings["wall"], steady=lambda: readings["steady"])
+
+    def tick(wall, steady):
+        readings["wall"] += wall
+        readings["steady"] += steady
+        watch.look()
+
+    watch.look()
+    tick(1.0, 1.0)
+    tick(1.02, 1.0)  # noise
+    assert watch.jumps == []
+    tick(0.25, 1.0)  # stepped back
+    tick(1.0, 1.0)
+    tick(3.0, 1.0)  # stepped forward
+    assert watch.jumps == [-0.75, 2.0]
+
+
+def test_a_clock_jump_fails_the_run(tmp_path):
+    result = hand_made_run(tmp_path, [])
+    result.clock_jumps = [-0.75]
+    problems = run(check_run(LocalTelemetry(tmp_path), result, scenario_with_no_evidence()))
+    assert problems == ["the machine's clock jumped during the run (-0.75 s): run it again"]
+
+
+@pytest.mark.parametrize(
+    "healthy, broken, wrong",
+    [(24, 24, []), (22, 26, []), (34, 14, ["healthy", "broken"]), (11, 24, ["healthy"])],
+)
+def test_a_half_with_clearly_the_wrong_number_of_requests_fails(tmp_path, healthy, broken, wrong):
+    result = hand_made_run(tmp_path, [])
+    lines = []
+    for count, when in ((healthy, result.start), (broken, result.break_time)):
+        when = (when + timedelta(seconds=1)).isoformat()
+        line = {"time": when, "message": "request finished", "status": 200}
+        lines += [json.dumps(line)] * count
+    (tmp_path / "supportloop.log").write_text("\n".join(lines) + "\n")
+    result.loads = {"supportloop": 24}
+    problems = run(check_run(LocalTelemetry(tmp_path), result, scenario_with_no_evidence()))
+    assert [p.split(" in the ")[1].split(" half")[0] for p in problems] == wrong
+
+
+def test_transactions_may_also_show_the_calls_from_supportloop(tmp_path):
+    result = hand_made_run(tmp_path, [])
+    lines = []
+    for when in (result.start, result.break_time):
+        when = (when + timedelta(seconds=1)).isoformat()
+        lines += [json.dumps({"time": when, "message": "request finished", "status": 200})] * 70
+    (tmp_path / "transactions.log").write_text("\n".join(lines) + "\n")
+    result.loads = {"transactions": 60, "supportloop": 24}
+    problems = run(check_load(LocalTelemetry(tmp_path), result))
+    assert all(p.startswith("supportloop") for p in problems)

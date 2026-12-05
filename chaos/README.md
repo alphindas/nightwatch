@@ -19,6 +19,15 @@ The data goes to `evals/results/runs/` (not committed). Nothing leaves this mach
 6. Checks that every piece of expected evidence is there and none of it was hidden by the
    lab filter. A run that fails this check is not scored.
 
+A local run is also not scored if:
+- **this machine's clock jumped** while it ran (more than 0.05 s). The two halves are told
+  apart by time, so a jump mixes them up. It happened on WSL on 2026-12-05;
+- **a half has clearly the wrong number of requests** (more than 10% off what was sent;
+  `transactions` may also show the calls `supportloop` made to it).
+
+Both are lab checks only; the agent is not involved. They are not applied to cloud runs, and a
+slow drift of the clock without a step is not noticed.
+
 ## Against Cloud Run (`--gcp`)
 ```bash
 export TRANSACTIONS_URL=https://<your transactions address>

@@ -154,3 +154,10 @@ def test_the_command_line_saves_one_too(tmp_path, monkeypatch, capsys):
     asyncio.run(single_agent.main())
     assert json.loads(path.read_text().splitlines()[-1])["kind"] == "end"
     assert f"Transcript: {path}" in capsys.readouterr().out
+
+
+def test_why_a_reply_ended_is_saved(tmp_path, telemetry):
+    path = tmp_path / "t.jsonl"
+    run(telemetry, ScriptedLlm(steps=["I am done"], finish_reason="MAX_TOKENS"), path)
+    (reply,) = [e for e in read(path) if e["kind"] == "model"]
+    assert reply["finish_reason"] == "MAX_TOKENS"

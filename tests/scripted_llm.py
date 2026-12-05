@@ -26,6 +26,7 @@ class ScriptedLlm(BaseLlm):
     requests: list = Field(default_factory=list)
     delay: float = 0
     tokens_per_call: int = 10
+    finish_reason: str | None = None
 
     async def generate_content_async(self, llm_request, stream=False):
         await asyncio.sleep(self.delay)
@@ -49,4 +50,8 @@ class ScriptedLlm(BaseLlm):
         usage = types.GenerateContentResponseUsageMetadata(
             prompt_token_count=self.tokens_per_call, candidates_token_count=1
         )
-        yield LlmResponse(content=types.Content(role="model", parts=[part]), usage_metadata=usage)
+        yield LlmResponse(
+            content=types.Content(role="model", parts=[part]),
+            usage_metadata=usage,
+            finish_reason=types.FinishReason(self.finish_reason) if self.finish_reason else None,
+        )
