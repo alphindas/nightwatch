@@ -48,13 +48,32 @@ def actions(name):
     return sorted(found)
 
 
-def test_investigator_can_only_do_the_four_reads_the_code_makes():
+def test_investigator_reads_the_apps_and_writes_only_its_own_logs_and_reports():
     assert actions("nightwatch-investigator.json") == [
         "cloudwatch:GetMetricData",
         "lambda:GetAlias",
         "lambda:ListVersionsByFunction",
+        "logs:CreateLogStream",
         "logs:FilterLogEvents",
-    ]  # in particular nothing from ssm: the switches would tell it the answer
+        "logs:PutLogEvents",
+        "sns:Publish",
+        "ssm:GetParameter",
+    ]
+    by_sid = {s["Sid"]: s["Resource"] for s in statements("nightwatch-investigator.json")}
+    assert by_sid["WriteItsOwnLogs"].endswith("log-group:/aws/lambda/nightwatch:*")
+    # The apps' parameters hold the switches, which would give it the answer.
+    assert by_sid["ReadOnlyItsOwnParameters"].endswith(":parameter/nightwatch/*")
+    assert by_sid["SendReportsAndNothingElse"].endswith(":nightwatch-reports")
+    # It must not read its own logs: nothing there is evidence about the apps.
+    assert not [arn for arn in by_sid["ReadTheTwoLogGroups"] if "nightwatch" in arn.split(":")[-2]]
+
+
+def test_the_investigator_role_is_for_my_login_and_for_lambda_only():
+    principals = [s["Principal"] for s in statements("nightwatch-investigator-trust.json")]
+    assert principals == [
+        {"AWS": "arn:aws:iam::ACCOUNT_ID:role/managed/AccountFullAccessRole"},
+        {"Service": "lambda.amazonaws.com"},
+    ]
 
 
 @pytest.mark.parametrize("service", ["transactions", "supportloop"])

@@ -32,12 +32,18 @@ class Transcript:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.open("x").close()  # never write over an earlier record
 
+    def recording(self) -> bool:
+        return self.path is not None
+
     def add(self, kind: str, **data) -> None:
-        if not self.path:
+        if not self.recording():
             return
         if isinstance(data.get("error"), str):  # a provider may quote what it was sent
             data["error"] = mask_text(data["error"])
         entry = {"kind": kind, "at": datetime.now(UTC).isoformat(), **data}
+        self._write(entry)
+
+    def _write(self, entry: dict) -> None:
         with self.path.open("a") as file:
             file.write(json.dumps(entry, default=str) + "\n")
 

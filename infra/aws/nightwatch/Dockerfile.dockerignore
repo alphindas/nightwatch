@@ -1,0 +1,6 @@
+# Send only what the image needs, so no local file or secret can get in.
+*
+!pyproject.toml
+!nightwatch
+**/__pycache__
+**/*.pyc
