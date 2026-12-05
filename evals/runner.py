@@ -22,6 +22,7 @@ from nightwatch.agents.llm import cost_usd, load_llm_settings, make_model
 from nightwatch.agents.report import Alert, render
 from nightwatch.agents.single_agent import Limits, investigate
 from nightwatch.agents.transcript import Transcript
+from nightwatch.common.masking import mask_text
 from nightwatch.common.telemetry import LocalTelemetry
 
 from . import scoreboard
@@ -50,7 +51,8 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
             alert, LocalTelemetry(run.data_dir), model, transcript=transcript
         )
     except Exception as error:  # noqa: BLE001  e.g. the provider refused: record, carry on
-        row["problems"] = [f"investigation crashed: {type(error).__name__}: {str(error)[:300]}"]
+        reason = mask_text(str(error))[:300]
+        row["problems"] = [f"investigation crashed: {type(error).__name__}: {reason}"]
         return row
 
     if result.status == "rate_limited":

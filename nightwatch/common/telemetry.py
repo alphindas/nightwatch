@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .lab_filter import mentions_lab
+from .masking import mask, mask_text
 
 SEVERITIES = (
     "DEFAULT",
@@ -193,8 +194,8 @@ class Telemetry(ABC):
                 if mentions_lab(name) or mentions_lab(value):
                     self.removed_settings.add((service, deploy.revision, name))
                 else:
-                    settings[name] = "(hidden)" if SECRET_SETTING.search(name) else value
-            image = "" if mentions_lab(deploy.image) else deploy.image
+                    settings[name] = "(hidden)" if SECRET_SETTING.search(name) else mask(value)
+            image = "" if mentions_lab(deploy.image) else mask_text(deploy.image)
             clean.append(replace(deploy, settings=settings, image=image))
         clean.sort(key=lambda deploy: deploy.time, reverse=True)
         return clean[: max(1, limit)]
@@ -209,12 +210,15 @@ class Telemetry(ABC):
         min_severity: str = "DEFAULT",
         message: str = "",
     ) -> AsyncIterator[LogEntry]:
-        """Every log line passes through here before anything else sees it."""
+        """Every log line passes through here before anything else sees it: lines about the
+        lab are dropped, and anything that looks like a secret is hidden."""
         async with aclosing(self._raw_logs(service, start, end, min_severity, message)) as entries:
             async for entry in entries:
                 everything = [entry.service, entry.revision, entry.message, entry.fields]
                 if not mentions_lab(everything):
-                    yield entry
+                    yield replace(
+                        entry, message=mask_text(entry.message), fields=mask(entry.fields)
+                    )
                     continue
                 key = json.dumps([entry.time.isoformat(), *everything], sort_keys=True, default=str)
                 self.removed_lines[key] = entry

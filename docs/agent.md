@@ -29,6 +29,11 @@ It can read only `transactions` and `supportloop`. It cannot change anything. A 
 - A cause other than `unknown` needs evidence.
 - Limits per investigation: 10 model calls, 12 reading tool calls, 200,000 tokens, 240 seconds.
 - Long log strings are cut at 300 characters.
+- Anything that looks like a secret in a log line, a setting or a saved error message is
+  replaced by `(hidden)` (`nightwatch/common/masking.py`): known key shapes, long hex strings,
+  values next to words like "token" or "password", and fields with such names. This goes by
+  shape, so a secret with no known shape and no such word next to it gets through. Long hex
+  strings that are not secrets are hidden too.
 
 ## Transcripts
 Every run from the eval runner or the command line saves what happened, one JSON object per

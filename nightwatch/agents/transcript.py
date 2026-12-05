@@ -20,6 +20,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from nightwatch.common.masking import mask_text
+
 
 class Transcript:
     def __init__(self, path: str | Path | None = None) -> None:
@@ -32,6 +34,8 @@ class Transcript:
     def add(self, kind: str, **data) -> None:
         if not self.path:
             return
+        if isinstance(data.get("error"), str):  # a provider may quote what it was sent
+            data["error"] = mask_text(data["error"])
         entry = {"kind": kind, "at": datetime.now(UTC).isoformat(), **data}
         with self.path.open("a") as file:
             file.write(json.dumps(entry, default=str) + "\n")
