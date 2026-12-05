@@ -30,7 +30,7 @@ supportloop = [
     "requests==2.34.2",
     "uvicorn==0.55.0",
 ]
-# Only for NIGHTWATCH_MODE=aws. "crt" is needed to use an `aws login` session on a laptop.
+# Only for NIGHTWATCH_MODE=aws and for nightwatch.remediate. "crt" is needed to use an `aws login` session on a laptop.
 aws = ["boto3[crt]==1.44.18"]
 # Only for LLM_PROVIDER=groq. Never 1.82.7 or 1.82.8 (compromised releases).
 groq = ["litellm==1.106.2"]

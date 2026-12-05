@@ -9,7 +9,7 @@ Claude writes these files; Alphin runs the commands, following
 | `nightwatch-lab` | `nightwatch-lab.json` | call the two function URLs |
 | `transactions-runtime` | `transactions-runtime.json` | write its logs; read its parameters; write its switches |
 | `supportloop-runtime` | `supportloop-runtime.json` | the same for itself, and call the transactions URL |
-| `nightwatch-remediator` | `nightwatch-remediator.json` | **Phase 3, do not create yet** |
+| `nightwatch-remediator` | `nightwatch-remediator.json` | move `live`, change size and publish a version of the two apps, and call `/health`. Used only by you, through `nightwatch.remediate` |
 
 ## `nightwatch-lab`: the role the scenario runner sends traffic as
 It can call the `transactions` and `supportloop` function URLs, and nothing else: no logs, no
@@ -29,3 +29,8 @@ second statement only allows calls that come through a function URL.
 ## `nightwatch/Dockerfile`: the image of the `nightwatch` function
 The function runs as `nightwatch-investigator`, so the check "am I the read-only role?" is the
 same on a laptop and on Lambda.
+
+## `nightwatch-remediator`: the only role that can change an app
+IAM cannot limit *which* settings `UpdateFunctionConfiguration` changes, so the code does: it
+only raises memory one step and copies the live settings. It has no `iam:PassRole`, so it
+cannot give a function another role, and no delete permission.

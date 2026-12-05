@@ -104,3 +104,27 @@ def test_the_guide_sets_the_settings_the_runner_expects():
     for service, settings in HEALTHY_SETTINGS.items():
         for name, value in {**settings, **AWS_SETTINGS[service]}.items():
             assert f'"{name}": "{value}"' in guide, (service, name)
+
+
+def test_the_remediator_can_change_only_the_two_apps_and_delete_nothing():
+    assert actions("nightwatch-remediator.json") == [
+        "lambda:GetAlias",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetFunctionUrlConfig",
+        "lambda:InvokeFunction",
+        "lambda:InvokeFunctionUrl",
+        "lambda:ListVersionsByFunction",
+        "lambda:PublishVersion",
+        "lambda:UpdateAlias",
+        "lambda:UpdateFunctionConfiguration",
+    ]  # no iam:PassRole, so it cannot give a function another role
+    for statement in statements("nightwatch-remediator.json"):
+        for arn in statement["Resource"]:
+            assert arn.split(":function:")[1].split(":")[0] in ("transactions", "supportloop")
+
+
+def test_only_my_login_may_become_the_remediator():
+    (trust,) = statements("nightwatch-remediator-trust.json")
+    assert trust["Principal"] == {
+        "AWS": "arn:aws:iam::ACCOUNT_ID:role/managed/AccountFullAccessRole"
+    }

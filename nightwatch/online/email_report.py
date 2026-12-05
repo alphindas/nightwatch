@@ -1,7 +1,10 @@
 """The report as a plain-text email. SNS email shows no formatting, so there is none."""
 
+import re
+
 from nightwatch.agents.evidence_groups import group_evidence
 from nightwatch.agents.report import Alert, Result
+from nightwatch.remediation_mcp.actions import ALLOWED, REMEDIATOR_ROLE
 
 # SNS limits: a subject under 100 characters, a message of at most 256 KB.
 MAX_SUBJECT = 99
@@ -35,7 +38,33 @@ def fix_lines(result: Result) -> list[str]:
     ]
     if fix.reason:
         lines.append(fix.reason)
+    lines.append("")
+    command = approval_command(fix)
+    if command:
+        lines += [
+            "To approve, read the above, then run this on your laptop in the repository.",
+            "It shows the exact change and asks you to type yes:",
+            command,
+        ]
+    else:
+        lines.append("There is no command for this: a person has to look.")
     return lines
+
+
+def approval_command(fix) -> str:
+    """Built only from checked pieces: the report's words come from a model, and nothing it
+    wrote may end up inside a command a person is asked to run."""
+    if fix.service not in ALLOWED or fix.action not in ("rollback", "scale_up"):
+        return ""
+    command = (
+        f"AWS_PROFILE={REMEDIATOR_ROLE} .venv/bin/python -m nightwatch.remediate "
+        f"{fix.service} {fix.action}"
+    )
+    if fix.action == "rollback":
+        if not re.fullmatch(rf"{fix.service}-\d{{5}}", fix.revision):
+            return ""
+        command += f" --expect-revision {fix.revision}"
+    return command
 
 
 def body(alert: Alert, result: Result) -> str:
