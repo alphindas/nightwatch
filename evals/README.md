@@ -5,6 +5,7 @@ python -m evals.runner                    # all ten scenarios, FAKE model, free 
 python -m evals.runner tx-bad-currency    # one scenario
 python -m evals.scoreboard                # show the newest results again
 python -m evals.check_only <folder>       # run the evidence checker on a saved run
+python scripts/report_page.py <folder>/<scenario>.transcript.jsonl   # one HTML page
 ```
 `--real-llm` uses the model from `LLM_PROVIDER`. It prints a worst-case cost and waits for you
 to type `yes`.
