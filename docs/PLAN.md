@@ -5,6 +5,9 @@
 > CloudWatch, Pub/Sub -> SNS, Firestore -> DynamoDB, Secret Manager -> Parameter Store.
 > The deploy steps are in [aws.md](aws.md). The GCP code is kept but not deployed.
 
+> **2026-12-05:** v1 stops at the single agent with its checks. What is left is listed in the
+> [README roadmap](../README.md#roadmap).
+
 **Who does what**
 - **Claude Code** writes all the code, tests, chaos scenarios, evals and docs.
 - **Alphin** does every GCP deployment by hand, to learn it. Claude explains each step
