@@ -23,9 +23,10 @@ said it "may change as time passes"). So:
   can only be tested offline until the account can call Bedrock, and must not be described as
   working.
 
-**Open problem:** NightWatch must still be off Groq before the real SupportLoop (which uses
-Groq) is plugged in. With Bedrock parked, that needs another choice, such as `gemini_api`.
-Not decided. Until then there is no clash: the SupportLoop stand-in uses a fake model.
+**Reminder, to decide before the real SupportLoop is plugged in:** NightWatch must be off
+Groq by then, because the real SupportLoop uses Groq. With Bedrock parked that needs another
+choice, such as `gemini_api`. Decided 2026-12-05: leave this open until then. Until then there
+is no clash: the SupportLoop stand-in uses a fake model.
 
 NightWatch logs its "would share Groq" warning on every Groq run. Results must be labelled
 with the model, and not mixed with results from another model.

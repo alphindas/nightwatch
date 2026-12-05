@@ -81,6 +81,9 @@ Pub/Sub; the single agent has a local scoreboard.
    honestly.
 7. Cheap model for sorting logs, strong model for final reasoning; cost per incident.
 
+> **Before the real SupportLoop is plugged in:** choose NightWatch's model provider. It must
+> not be Groq, which SupportLoop uses. Not decided yet: see [llm.md](llm.md).
+
 **Alphin deploys**
 - Deploy SupportLoop (or its stand-in) to Cloud Run, with the Groq key in Secret Manager.
   Give its service account `roles/run.invoker` on `transactions` and set
