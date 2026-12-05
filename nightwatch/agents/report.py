@@ -110,6 +110,7 @@ class Result(BaseModel):
     seconds: float = 0.0  # time to report, without any waiting for the rate limit
     wait_seconds: float = 0.0
     model: str = ""
+    agent: str = "single"  # or "multi"
     # Filled in by nightwatch/safety/claims.py after the report is handed in.
     unverified_claims: list[str] = []
     claim_check_error: str = ""  # the check itself failed, so nothing is known

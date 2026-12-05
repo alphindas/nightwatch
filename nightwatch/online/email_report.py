@@ -80,6 +80,9 @@ def body(alert: Alert, result: Result) -> str:
             lines.append("Do not trust this report as it is.")
         lines += ["", *fix_lines(result), ""]
     used = f"model calls: {result.llm_calls} | tokens: {result.input_tokens} in, "
-    lines += [f"Model: {result.model} | {used}{result.output_tokens} out", WHERE_IS_THE_REST]
+    lines += [
+        f"Model: {result.model} | agent: {result.agent} | {used}{result.output_tokens} out",
+        WHERE_IS_THE_REST,
+    ]
     text = "\n".join(lines) + "\n"
     return text.encode()[:MAX_BODY_BYTES].decode(errors="ignore")

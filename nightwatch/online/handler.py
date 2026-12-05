@@ -4,6 +4,7 @@ Settings (environment variables):
   AWS_REGION                    set by Lambda
   NIGHTWATCH_REPORTS_TOPIC_ARN  where the report goes
   LLM_PROVIDER                  groq or gemini_api
+  NIGHTWATCH_AGENT              single (default) or multi
   GROQ_API_KEY_PARAMETER        names of SecureString parameters holding the keys
   GEMINI_API_KEY_PARAMETER      (the keys themselves are never settings)
 
@@ -18,7 +19,7 @@ import logging
 import os
 
 from nightwatch.agents.report import Alert
-from nightwatch.agents.single_agent import Limits
+from nightwatch.agents.runtime import Limits
 from nightwatch.agents.transcript import Transcript
 from nightwatch.common import aws_api
 from nightwatch.common.masking import mask, mask_text

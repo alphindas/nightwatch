@@ -4,6 +4,7 @@ python -m evals.runner                 all scenarios with the FAKE model (free)
 python -m evals.runner tx-bad-currency one scenario
 python -m evals.runner --real-llm      the model chosen by LLM_PROVIDER (costs money; asks
                                        before it starts)
+  --agent single|multi                 one agent or several (default: NIGHTWATCH_AGENT, or single)
   --pause-between 60                   wait this many seconds between scenarios
   --rerun-failed FOLDER                run again only what FOLDER's run could not score
 """
@@ -20,10 +21,11 @@ from chaos.scenario import Scenario, load_scenarios
 from nightwatch.agents.fake_llm import FakeLlm
 from nightwatch.agents.llm import cost_usd, load_llm_settings, make_model
 from nightwatch.agents.report import Alert, render
-from nightwatch.agents.single_agent import Limits, investigate
+from nightwatch.agents.runtime import Limits
 from nightwatch.agents.transcript import Transcript
 from nightwatch.common.masking import mask_text
 from nightwatch.common.telemetry import LocalTelemetry
+from nightwatch.investigator import AGENTS, chosen_agent, run_investigation
 
 from . import scoreboard
 from .scoring import score
@@ -33,7 +35,7 @@ from .scoring import score
 RATE_LIMIT_WAIT = 300
 
 
-async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
+async def evaluate(scenario: Scenario, folder: Path, model, agent: str = "single") -> dict:
     row = {
         "id": scenario.id,
         "truth": f"{scenario.truth.service}: {scenario.truth.category}",
@@ -52,8 +54,8 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
     transcript = Transcript(folder / f"{scenario.id}.transcript.jsonl")
     try:
         limits = Limits(rate_limit_wait=RATE_LIMIT_WAIT)
-        result = await investigate(
-            alert, LocalTelemetry(run.data_dir), model, limits, transcript=transcript
+        result = await run_investigation(
+            alert, LocalTelemetry(run.data_dir), model, limits, transcript, agent
         )
     except Exception as error:  # noqa: BLE001  e.g. the provider refused: record, carry on
         reason = mask_text(str(error))[:300]
@@ -96,7 +98,9 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
     return row
 
 
-def load_for_rerun(old_folder: Path, provider: str, model_name: str) -> tuple[dict, list]:
+def load_for_rerun(
+    old_folder: Path, provider: str, model_name: str, agent: str = "single"
+) -> tuple[dict, list]:
     """(rows to keep by id, ids to run again) from a saved run. Only what was never scored, or
     never reached because the run stopped, is run again: running a wrong answer again until it comes out right would flatter the score."""
     old = json.loads((old_folder / "results.json").read_text())
@@ -105,6 +109,9 @@ def load_for_rerun(old_folder: Path, provider: str, model_name: str) -> tuple[di
             f"that run used {old['provider']} {old['model']}, not {provider} {model_name}: "
             "results from two models must not be mixed"
         )
+    old_agent = old.get("agent", "single")  # runs saved before there were two
+    if old_agent != agent:
+        raise ValueError(f"that run used the {old_agent} agent, not {agent}: do not mix them")
     kept = {row["id"]: row for row in old["scenarios"] if row["valid"]}
     # Runs saved before "planned" was recorded only know the scenarios they reached.
     planned = old.get("planned") or [row["id"] for row in old["scenarios"]]
@@ -120,19 +127,21 @@ async def run_evals(
     pause_between: float = 0,
     old_folder: Path | None = None,
     sleep=asyncio.sleep,
+    agent: str = "single",
 ) -> dict:
     folder.mkdir(parents=True, exist_ok=False)
     results = {
         "started": f"{datetime.now(UTC):%Y-%m-%d %H:%M} UTC",
         "provider": provider,
         "model": model.model,
+        "agent": agent,
         "fake": provider == "fake",
         "scenarios": [],
     }
     results["planned"] = [s.id for s in scenarios]
     kept = {}
     if old_folder:
-        kept, again = load_for_rerun(old_folder, provider, model.model)
+        kept, again = load_for_rerun(old_folder, provider, model.model, agent)
         results["rerun_of"] = old_folder.name
         results["planned"] = [*kept, *again]
         for name, row in kept.items():
@@ -144,7 +153,7 @@ async def run_evals(
     for number, scenario in enumerate(scenarios):
         if number and pause_between:
             await sleep(pause_between)
-        results["scenarios"].append(await evaluate(scenario, folder, model))
+        results["scenarios"].append(await evaluate(scenario, folder, model, agent))
         # Saved after every scenario, so a stopped run still keeps what it paid for.
         (folder / "results.json").write_text(json.dumps(results, indent=2))
         print(f"done: {scenario.id}", flush=True)
@@ -152,11 +161,11 @@ async def run_evals(
     return results
 
 
-def confirm_spending(model_name: str, scenarios: int) -> bool:
+def confirm_spending(model_name: str, scenarios: int, agent: str = "single") -> bool:
     limits = Limits()
     # Every token priced as output, the dearer kind, at today's price.
     worst = cost_usd(model_name, 0, scenarios * limits.total_tokens)
-    print(f"This calls the REAL model {model_name} for {scenarios} scenario(s).")
+    print(f"This calls the REAL model {model_name} for {scenarios} scenario(s), {agent} agent.")
     print(f"Each is capped at {limits.llm_calls} calls and {limits.total_tokens:,} tokens.")
     if worst is not None:
         print(f"Worst case, if every cap is hit with the dearest tokens: about ${worst:.2f}.")
@@ -169,6 +178,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Score NightWatch on the chaos scenarios.")
     parser.add_argument("ids", nargs="*", help="scenario ids (default: all)")
     parser.add_argument("--real-llm", action="store_true", help="use a real model (costs money)")
+    parser.add_argument("--agent", choices=list(AGENTS))
     parser.add_argument("--pause-between", type=float, default=0, metavar="SECONDS")
     parser.add_argument("--rerun-failed", type=Path, metavar="FOLDER")
     arguments = parser.parse_args()
@@ -176,16 +186,17 @@ async def main() -> None:
     if old_folder and arguments.ids:
         parser.error("give scenario ids or --rerun-failed, not both")
     ids = arguments.ids
+    agent = chosen_agent(arguments.agent)
     if old_folder:
         saved = json.loads((old_folder / "results.json").read_text())
-        _, ids = load_for_rerun(old_folder, saved["provider"], saved["model"])
+        _, ids = load_for_rerun(old_folder, saved["provider"], saved["model"], agent)
         if not ids:
             raise SystemExit("Nothing in that run needs running again.")
     scenarios = load_scenarios(ids)
 
     if arguments.real_llm:
         settings = load_llm_settings()
-        if not confirm_spending(settings.model, len(scenarios)):
+        if not confirm_spending(settings.model, len(scenarios), agent):
             raise SystemExit("Stopped. Nothing was called.")
         model, provider = make_model(settings), settings.provider
     else:
@@ -193,9 +204,9 @@ async def main() -> None:
 
     folder = scoreboard.RESULTS_DIR / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     if old_folder:
-        load_for_rerun(old_folder, provider, model.model)  # fail before creating anything
+        load_for_rerun(old_folder, provider, model.model, agent)  # fail before creating anything
     results = await run_evals(
-        scenarios, model, provider, folder, arguments.pause_between, old_folder
+        scenarios, model, provider, folder, arguments.pause_between, old_folder, agent=agent
     )
     print()
     print(scoreboard.render(results))

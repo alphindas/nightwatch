@@ -66,3 +66,24 @@ time waited is kept.
 - Checking that real, cited evidence actually supports the claim, and defences against instructions
   planted in logs (Phase 3). Today the tool results are only labelled as untrusted.
 - Saying "not sure" below a confidence threshold (Phase 2).
+
+## Several agents (`NIGHTWATCH_AGENT=multi`)
+Three specialists read side by side (asyncio, one process): `logs`, `metrics` and `changes`
+(deploys). Each has only its own read-only tool. A report writer, which can read nothing,
+turns their findings into the usual report. They share one evidence id space, the writer may
+only cite ids passed on to it, and the evidence checker runs on the final report as before.
+
+| Agent | Model calls | Reads |
+|---|---|---|
+| logs | 3 | 4 |
+| metrics | 3 | 6 |
+| changes | 2 | 2 |
+| writer | 2 | 0 |
+| overall (same as the single agent) | 10 | 12 |
+
+Each agent may use a quarter of the 200,000 token limit. The 240 s time limit is for the whole
+investigation. They talk through plain function calls, **not A2A**: there are no separate
+services.
+
+Compare them with `python -m evals.runner --agent single|multi`. With Gemini:
+`LLM_PROVIDER=gemini_api` and `GEMINI_API_KEY`; the model is `gemini-3.8-flash`.

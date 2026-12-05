@@ -85,7 +85,7 @@ def test_a_rerun_keeps_scored_rows_and_refuses_another_model(tmp_path):
 
 
 def test_pause_between_scenarios_only(tmp_path, monkeypatch):
-    async def fake_evaluate(chosen, folder, model):
+    async def fake_evaluate(chosen, folder, model, agent):
         return {"id": chosen.id, "valid": False, "problems": [], "truth": "-"}
 
     pauses = []

@@ -10,43 +10,25 @@ Every run saves a transcript (see transcript.py) and prints where.
 
 import argparse
 import asyncio
-import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from google.adk.agents import LlmAgent, RunConfig
-from google.adk.models import BaseLlm, LlmResponse
-from google.adk.runners import InMemoryRunner
-from google.genai import types
+from google.adk.models import BaseLlm
 
 from nightwatch.common.categories import CATEGORIES, FIX_ACTIONS
 from nightwatch.common.lab_filter import mentions_lab
-from nightwatch.common.masking import mask_text
 from nightwatch.common.telemetry import LocalTelemetry, Telemetry, make_telemetry
-from nightwatch.safety.claims import alternative_problem, check_claims
 
 from .format_errors import REPORT_EXAMPLE, FormatErrors
-from .rate_limit import RateLimited, Waits, current_waits
 from .report import Alert, Result, render
+from .runtime import REMINDER, Limits, Share, conclude, in_waits, run_agent, timed
 from .tools import SERVICES, Toolbox
 from .transcript import Transcript
 
+__all__ = ["REMINDER", "Limits", "alert_message", "check_alert", "instruction", "investigate"]
+
 TRANSCRIPTS_DIR = Path("evals/results/transcripts")  # not committed
-
-# Sent once if the model ends with a written answer instead of handing in the report.
-REMINDER = "You replied with text, so nothing has been submitted. Call the submit_report tool now."
-
-
-@dataclass
-class Limits:
-    """Enforced in code, so a confused model cannot run up a bill."""
-
-    llm_calls: int = 10
-    tool_calls: int = 12  # reading tools; handing in the report is always allowed
-    total_tokens: int = 200_000
-    seconds: float = 240  # long enough to sit out a Cloud Logging rate limit
-    rate_limit_wait: float = 180  # most seconds spent waiting after the model's 429s
 
 
 def instruction() -> str:
@@ -86,6 +68,17 @@ exactly these (it is "category", not "cause"), and every guess needs all four:
 """
 
 
+def check_alert(alert: Alert) -> None:
+    if alert.service not in SERVICES:
+        raise ValueError(f"unknown service {alert.service!r}")
+    if mentions_lab(alert.summary):
+        raise ValueError("the alert text gives away the chaos lab")
+
+
+def alert_message(alert: Alert) -> str:
+    return f"Alert on {alert.service} at {alert.time:%Y-%m-%d %H:%M:%S} UTC: {alert.summary}"
+
+
 async def investigate(
     alert: Alert,
     telemetry: Telemetry,
@@ -95,59 +88,13 @@ async def investigate(
 ) -> Result:
     limits = limits or Limits()
     transcript = transcript or Transcript()  # records nothing
-    if alert.service not in SERVICES:
-        raise ValueError(f"unknown service {alert.service!r}")
-    if mentions_lab(alert.summary):
-        raise ValueError("the alert text gives away the chaos lab")
+    check_alert(alert)
 
     toolbox = Toolbox(telemetry, alert, limits.tool_calls)
     formats = FormatErrors()
     result = Result(status="no_report", model=model.model)
-
-    def before_model(callback_context, llm_request):
-        tokens = result.input_tokens + result.output_tokens
-        if result.llm_calls >= limits.llm_calls or tokens >= limits.total_tokens:
-            result.status = "limit_reached"
-            transcript.add("limit", llm_calls=result.llm_calls, tokens=tokens)
-            # Returning a response here means the model is not called.
-            stop = types.Content(role="model", parts=[types.Part(text="stopped: limit")])
-            return LlmResponse(content=stop)
-        if result.llm_calls == 0:
-            shown = llm_request.config.model_dump(
-                mode="json", exclude_none=True, include={"system_instruction", "tools"}
-            )
-            transcript.add("instructions", **shown)
-        result.llm_calls += 1
-        return None
-
-    def after_model(callback_context, llm_response):
-        usage = llm_response.usage_metadata
-        if usage:
-            result.input_tokens += usage.prompt_token_count or 0
-            # "Thinking" tokens are billed as output.
-            result.output_tokens += (usage.candidates_token_count or 0) + (
-                usage.thoughts_token_count or 0
-            )
-
-    def on_model_error(callback_context, llm_request, error):
-        transcript.add("model_error", error=f"{type(error).__name__}: {error}")
-        return formats.on_model_error(callback_context, llm_request, error)
-
-    agent = LlmAgent(
-        name="investigator",
-        model=model,
-        # A function, so that ADK does not treat braces in the text as variables.
-        instruction=lambda context: instruction(),
-        tools=toolbox.tools(),
-        before_model_callback=before_model,
-        after_model_callback=after_model,
-        # A tool call with the wrong shape goes back to the model instead of ending the run.
-        on_model_error_callback=on_model_error,
-        before_tool_callback=formats.before_tool,
-    )
-    runner = InMemoryRunner(agent=agent, app_name="nightwatch")
-    session = await runner.session_service.create_session(app_name="nightwatch", user_id="oncall")
-    message = f"Alert on {alert.service} at {alert.time:%Y-%m-%d %H:%M:%S} UTC: {alert.summary}"
+    share = Share(limits.llm_calls, limits.total_tokens)
+    message = alert_message(alert)
 
     transcript.add(
         "start",
@@ -156,74 +103,29 @@ async def investigate(
         limits=asdict(limits),
         message=message,
     )
-    started = time.perf_counter()
-    waits = Waits(cap=limits.rate_limit_wait)
-    token = current_waits.set(waits)
-    try:
-        async with asyncio.timeout(limits.seconds) as deadline:
-            # Waiting for the rate limit does not use up the time limit.
-            waits.on_wait = lambda seconds: deadline.reschedule(deadline.when() + seconds)
-
-            async def send(text: str) -> bool:
-                """Run the agent on one message. True if it ended with a written answer."""
-                ended_in_text = False
-                events = runner.run_async(
-                    user_id="oncall",
-                    session_id=session.id,
-                    new_message=types.Content(role="user", parts=[types.Part(text=text)]),
-                    run_config=RunConfig(max_llm_calls=limits.llm_calls + 1),
-                )
-                async for event in events:
-                    transcript.add_event(event)
-                    parts = (event.content and event.content.parts) or []
-                    ended_in_text = any(p.text and not p.thought for p in parts) and not any(
-                        p.function_call or p.function_response for p in parts
-                    )
-                return ended_in_text
-
-            wrote_text = await send(message)
-            # Once, and only while the cap on model calls allows another.
-            unsubmitted = not toolbox.report and result.status == "no_report"
-            if wrote_text and unsubmitted and result.llm_calls < limits.llm_calls:
-                result.reminded = True
-                transcript.add("reminder", message=REMINDER)
-                await send(REMINDER)
-    except TimeoutError:
-        result.status = "time_limit"
-    except RateLimited:
-        result.status = "rate_limited"
-    except Exception as error:
-        transcript.add(
-            "crashed",
-            error=f"{type(error).__name__}: {error}",
-            llm_calls=result.llm_calls,
-            input_tokens=result.input_tokens,
-            output_tokens=result.output_tokens,
+    async with timed(result, limits, transcript) as clock:
+        work = run_agent(
+            name="investigator",
+            model=model,
+            instruction=instruction(),
+            tools=toolbox.tools(),
+            message=message,
+            result=result,
+            share=share,
+            overall_calls=limits.llm_calls,
+            overall_tokens=limits.total_tokens,
+            transcript=transcript,
+            formats=formats,
+            submitted=lambda: toolbox.report is not None,
         )
-        raise
-    finally:
-        current_waits.reset(token)
-    elapsed = time.perf_counter() - started
-    result.wait_seconds = round(waits.total, 3)
-    result.seconds = round(max(elapsed - waits.total, 0), 3)
+        await in_waits(clock.new_waits([]), work)
+    if share.stopped and result.status == "no_report":
+        result.status = "limit_reached"
 
     result.tool_calls = toolbox.tool_calls
     result.rejected_reports = toolbox.rejected_reports
     result.evidence = toolbox.evidence
-    result.format_retries = formats.retries
-    if toolbox.report:
-        result.report = toolbox.report
-        result.status = "ok"
-    elif formats.report_refused and result.status not in ("time_limit", "rate_limited"):
-        result.status = "bad_report_format"
-    if result.report:
-        result.alternative_problem = alternative_problem(result.report)
-        try:
-            result.unverified_claims = await check_claims(result.report, result.evidence, telemetry)
-        except Exception as error:  # noqa: BLE001  e.g. a cloud rate limit: say so, keep the report
-            result.claim_check_error = mask_text(f"{type(error).__name__}: {error}")[:300]
-    transcript.add("end", result=result.model_dump(mode="json"))
-    return result
+    return await conclude(result, toolbox.report, [formats], telemetry, transcript)
 
 
 async def main() -> None:

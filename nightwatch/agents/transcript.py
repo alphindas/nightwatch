@@ -56,6 +56,8 @@ class Transcript:
                 for part in event.content.parts or []
             ]
         data = {"parts": parts}
+        if event.author:  # which agent
+            data["agent"] = event.author
         # ADK's own name for why the reply ended, e.g. STOP or MAX_TOKENS.
         if event.finish_reason:
             data["finish_reason"] = getattr(event.finish_reason, "name", str(event.finish_reason))

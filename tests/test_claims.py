@@ -130,7 +130,7 @@ def test_a_failed_check_is_said_and_the_report_kept(telemetry, monkeypatch):
     async def broken(*_):
         raise TimeoutError("no deploy data")
 
-    monkeypatch.setattr("nightwatch.agents.single_agent.check_claims", broken)
+    monkeypatch.setattr("nightwatch.agents.runtime.check_claims", broken)
     result = run_agent(telemetry, ScriptedLlm(steps=[submit()]))
     assert result.report and result.claim_check_error == "TimeoutError: no deploy data"
     assert "could not be checked" in render(ALERT, result)

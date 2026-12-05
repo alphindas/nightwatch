@@ -49,8 +49,10 @@ def render(results: dict) -> str:
     lines = ["# NightWatch scoreboard (local mode)", ""]
     if results["fake"]:
         lines += [FAKE_WARNING, ""]
+    run_line = f"Run: {results['started']} | provider: {results['provider']} | "
+    run_line += f"model: {results['model']} | agent: {results.get('agent', 'single')}"
     lines += [
-        f"Run: {results['started']} | provider: {results['provider']} | model: {results['model']}",
+        run_line,
         "",
         "| Measure | Result |",
         "|---|---|",
@@ -77,7 +79,6 @@ def render(results: dict) -> str:
             f"| Escalation rate | {escalation_rate(scored)} |",
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
             f"| Format retries | {format_retries(scored)} |",
-            f"| Ruled out another cause | {how_many(scored, 'ruled_out_one')} |",
             f"| Ruled out another cause | {how_many(scored, 'ruled_out_one')} |",
             f"| Reminded to submit | {how_many(scored, 'reminded')} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",

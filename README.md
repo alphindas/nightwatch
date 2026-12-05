@@ -172,8 +172,8 @@ fewer scenarios may go unreported or unscored for that reason alone.
 Not built.
 
 **Investigation**
-- Several agents (logs, metrics, "what changed?") in parallel over A2A, compared with the
-  single agent on the same scenarios.
+- The several agents run in one process. A2A between separate services is not done.
+- Compare single and multi-agent on a real model (built, not yet measured).
 - A confidence threshold with "not sure, here is what I checked", and a calibration chart.
 - AI health checks: grounding, cost spikes, slow model, retrieval drop.
 - Memory of past incidents.

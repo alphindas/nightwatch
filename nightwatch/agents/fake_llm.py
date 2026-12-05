@@ -29,6 +29,18 @@ def tool_replies(contents) -> dict:
     }
 
 
+def handed_over(message: str, service: str) -> dict:
+    """The writer's evidence lines, in the shape the reading tools would have given."""
+    found = re.findall(r"^([LD]\d+): (.*)$", message, re.MULTILINE)
+    logs = [{"id": i, "message": text} for i, text in found if i.startswith("L")]
+    deploys = [
+        {"id": i, "revision": text.split()[2]}
+        for i, text in found
+        if i.startswith("D") and text.startswith(f"{service} deploy ")
+    ]
+    return {"get_logs": {"results": logs}, "get_deploys": {"results": deploys}}
+
+
 class FakeLlm(BaseLlm):
     model: str = "fake"
 
@@ -36,8 +48,13 @@ class FakeLlm(BaseLlm):
         alert = llm_request.contents[0].parts[0].text
         service = re.search(r"Alert on (\w+)", alert).group(1)
         replies = tool_replies(llm_request.contents)
+        tools = llm_request.tools_dict
 
-        if "get_logs" not in replies:
+        if "submit_findings" in tools:  # one of the specialists
+            call = self.specialist(service, tools, replies)
+        elif "get_logs" not in tools:  # the report writer: it only has what it was handed
+            call = ("submit_report", self.write_report(service, handed_over(alert, service)))
+        elif "get_logs" not in replies:
             call = ("get_logs", {"service": service, "min_severity": "WARNING"})
         elif "get_deploys" not in replies:
             call = ("get_deploys", {"service": service})
@@ -52,6 +69,22 @@ class FakeLlm(BaseLlm):
             candidates_token_count=len(json.dumps(call[1])) // 4,
         )
         yield LlmResponse(content=types.Content(role="model", parts=[part]), usage_metadata=usage)
+
+    @staticmethod
+    def specialist(service: str, tools: dict, replies: dict) -> tuple:
+        arguments = {
+            "get_logs": {"service": service, "min_severity": "WARNING"},
+            "get_metric": {"service": service, "metric": "error_rate"},
+            "get_deploys": {"service": service},
+        }
+        reading = next(name for name in arguments if name in tools)
+        if reading not in replies:
+            return reading, arguments[reading]
+        results = replies[reading].get("results", [])
+        items = results if isinstance(results, list) else [results]
+        ids = [item["id"] for item in items][-2:]
+        finding = {"text": "Seen by a fixed rule (fake model).", "evidence_ids": ids}
+        return "submit_findings", {"findings": [finding]}
 
     @staticmethod
     def write_report(service: str, replies: dict) -> dict:
