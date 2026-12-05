@@ -8,8 +8,10 @@ python -m evals.scoreboard                # show the newest results again
 `--real-llm` uses the model from `LLM_PROVIDER`. It prints a worst-case cost and waits for you
 to type `yes`.
 
-Results go to `evals/results/<time>/` (not committed): `results.json`, `scoreboard.md` and one
-incident report per scenario.
+Results go to `evals/results/<time>/` (not committed): `results.json`, `scoreboard.md`, and for
+each scenario an incident report and a transcript (`<scenario>.transcript.jsonl`, see
+[the agent](../docs/agent.md#transcripts)). A scenario that was not reproduced has neither,
+because no model was called. A crashed or rate-limited one has only the transcript.
 
 ## How answers are graded (by code, `scoring.py`)
 | Measure | Meaning |

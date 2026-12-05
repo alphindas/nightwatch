@@ -30,6 +30,28 @@ It can read only `transactions` and `supportloop`. It cannot change anything. A 
 - Limits per investigation: 10 model calls, 12 reading tool calls, 200,000 tokens, 240 seconds.
 - Long log strings are cut at 300 characters.
 
+## Transcripts
+Every run from the eval runner or the command line saves what happened, one JSON object per
+line (`nightwatch/agents/transcript.py`): the instruction and tools the model was shown, each
+reply with its tool calls and any thinking the provider returns, each tool result, errors from
+the model call, and the final result. Lines are written as they happen, so a run that crashes
+keeps them. Saving changes nothing the agent is sent.
+
+The eval runner puts them beside the reports; the command above writes to
+`evals/results/transcripts/`. Both are not committed: they hold log lines and settings from the
+apps. To read one run, one line for each thing said:
+
+```bash
+python -c 'import sys
+from nightwatch.agents.transcript import read
+for entry in read(sys.argv[1]):
+    for part in entry.get("parts") or [entry]:
+        print(entry["kind"], str(part)[:200])' <file>
+```
+
+Limits: a request that is sent again after a rate limit is recorded once, and only the total
+time waited is kept.
+
 ## Not done yet
 - Checking that cited evidence really supports the claim, and defences against instructions
   planted in logs (Phase 3). Today the tool results are only labelled as untrusted.

@@ -21,6 +21,7 @@ from nightwatch.agents.fake_llm import FakeLlm
 from nightwatch.agents.llm import cost_usd, load_llm_settings, make_model
 from nightwatch.agents.report import Alert, render
 from nightwatch.agents.single_agent import Limits, investigate
+from nightwatch.agents.transcript import Transcript
 from nightwatch.common.telemetry import LocalTelemetry
 
 from . import scoreboard
@@ -43,8 +44,11 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
 
     # The agent gets the symptom and the time. Never the scenario's name or answer.
     alert = Alert(service=scenario.alert.service, summary=scenario.alert.summary, time=run.end)
+    transcript = Transcript(folder / f"{scenario.id}.transcript.jsonl")
     try:
-        result = await investigate(alert, LocalTelemetry(run.data_dir), model)
+        result = await investigate(
+            alert, LocalTelemetry(run.data_dir), model, transcript=transcript
+        )
     except Exception as error:  # noqa: BLE001  e.g. the provider refused: record, carry on
         row["problems"] = [f"investigation crashed: {type(error).__name__}: {str(error)[:300]}"]
         return row
@@ -119,9 +123,9 @@ async def run_evals(
         results["planned"] = [*kept, *again]
         for name, row in kept.items():
             results["scenarios"].append(row)
-            report = old_folder / f"{name}.md"
-            if report.exists():
-                shutil.copy(report, folder)
+            for saved in (f"{name}.md", f"{name}.transcript.jsonl"):
+                if (old_folder / saved).exists():  # runs saved before transcripts have none
+                    shutil.copy(old_folder / saved, folder)
         scenarios = [s for s in scenarios if s.id in again]
     for number, scenario in enumerate(scenarios):
         if number and pause_between:
