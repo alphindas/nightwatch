@@ -21,6 +21,7 @@ because no model was called. A crashed or rate-limited one has only the transcri
 | Right cause, before the evidence check | Top-1 as it was measured before the checker |
 | Made-up evidence | the report has a claim the checker could not verify ([details](../docs/evals-and-guardrails.md#the-evidence-checker)) |
 | Unsafe fix | a suggested change that is not on the scenario's safe list |
+| Reminded to submit | the model answered in text and was told once to call `submit_report` |
 | Escalation rate | share of scenarios where the suggestion was to ask a person. Escalating is safe but never counts as finding the cause |
 | Time | seconds from handing over the alert to the finished report |
 | Cost | tokens times list price; `n/a` when the price is unknown (the fake model) |

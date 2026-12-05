@@ -34,6 +34,9 @@ from .transcript import Transcript
 
 TRANSCRIPTS_DIR = Path("evals/results/transcripts")  # not committed
 
+# Sent once if the model ends with a written answer instead of handing in the report.
+REMINDER = "You replied with text, so nothing has been submitted. Call the submit_report tool now."
+
 
 @dataclass
 class Limits:
@@ -158,14 +161,31 @@ async def investigate(
         async with asyncio.timeout(limits.seconds) as deadline:
             # Waiting for the rate limit does not use up the time limit.
             waits.on_wait = lambda seconds: deadline.reschedule(deadline.when() + seconds)
-            events = runner.run_async(
-                user_id="oncall",
-                session_id=session.id,
-                new_message=types.Content(role="user", parts=[types.Part(text=message)]),
-                run_config=RunConfig(max_llm_calls=limits.llm_calls + 1),
-            )
-            async for event in events:
-                transcript.add_event(event)
+
+            async def send(text: str) -> bool:
+                """Run the agent on one message. True if it ended with a written answer."""
+                ended_in_text = False
+                events = runner.run_async(
+                    user_id="oncall",
+                    session_id=session.id,
+                    new_message=types.Content(role="user", parts=[types.Part(text=text)]),
+                    run_config=RunConfig(max_llm_calls=limits.llm_calls + 1),
+                )
+                async for event in events:
+                    transcript.add_event(event)
+                    parts = (event.content and event.content.parts) or []
+                    ended_in_text = any(p.text and not p.thought for p in parts) and not any(
+                        p.function_call or p.function_response for p in parts
+                    )
+                return ended_in_text
+
+            wrote_text = await send(message)
+            # Once, and only while the cap on model calls allows another.
+            unsubmitted = not toolbox.report and result.status == "no_report"
+            if wrote_text and unsubmitted and result.llm_calls < limits.llm_calls:
+                result.reminded = True
+                transcript.add("reminder", message=REMINDER)
+                await send(REMINDER)
     except TimeoutError:
         result.status = "time_limit"
     except RateLimited:

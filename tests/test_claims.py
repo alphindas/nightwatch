@@ -154,7 +154,7 @@ def test_scoreboard_and_check_only(tmp_path):
     results = asyncio.run(runner.run_evals([scenario("tx-bad-currency")], model, "x", folder))
     board = scoreboard.render(results)
     assert "| Made-up evidence (unverified claims) | 1/1 |" in board
-    assert "| **YES** | ok |" in board and "- tx-bad-currency: cites L99" in board
+    assert "| **YES** | no | ok |" in board and "- tx-bad-currency: cites L99" in board
     old = {k: v for k, v in results["scenarios"][0].items() if k not in ("made_up", "cause_right")}
     assert "evidence (unverified claims) | n/a |" in scoreboard.render(
         {**results, "scenarios": [old]}

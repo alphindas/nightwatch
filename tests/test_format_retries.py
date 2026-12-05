@@ -195,7 +195,7 @@ def test_a_scenario_with_a_bad_report_is_scored_not_crashed(tmp_path):
     }
     table = scoreboard.render(results)
     assert "| Format retries | 12 |" in table
-    assert "| 10 | no | bad_report_format |" in table
+    assert "| 10 | no | no | bad_report_format |" in table
     old = {k: v for k, v in row.items() if k != "format_retries"}
     assert "| Format retries | n/a |" in scoreboard.render({**results, "scenarios": [old]})
 

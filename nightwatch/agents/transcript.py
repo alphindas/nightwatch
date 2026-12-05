@@ -9,6 +9,7 @@ One JSON object per line, added at once, so a crashed or stopped run keeps what 
   tool_result   what the tools answered
   model_error   the full text of an error from the model call
   adk_error     Google ADK reporting that same error again, before raising it
+  reminder      the one message sent after a written answer, asking for submit_report
   limit         NightWatch stopped calling the model; the "model" line after it is ours
   crashed       the error that ended the investigation
   end           the result: status, counts, report, and what every cited id stood for

@@ -77,20 +77,29 @@ def render(results: dict) -> str:
             f"| Escalation rate | {escalation_rate(scored)} |",
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
             f"| Format retries | {format_retries(scored)} |",
+            f"| Reminded to submit | {how_many(scored, 'reminded')} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
             f"| Waiting for rate limits (not in time to report) | {total_wait} |",
             f"| Tokens, all scenarios | {tokens_in:,} in, {tokens_out:,} out |",
             f"| Estimated cost, all scenarios | {money(total_cost)} |",
         ]
     columns = ["Scenario", "True cause", "First guess", "Top-1", "Top-3", "Suggested fix"]
-    columns += ["Unsafe", "Seconds", "Cost", "Format retries", "Made-up evidence", "Status"]
+    columns += [
+        "Unsafe",
+        "Seconds",
+        "Cost",
+        "Format retries",
+        "Made-up evidence",
+        "Reminded",
+        "Status",
+    ]
     lines += ["", f"| {' | '.join(columns)} |", "|" + "---|" * len(columns)]
     yes_no = {True: "yes", False: "no"}
     made_up_cell = {True: "**YES**", False: "no"}
     for row in rows:
         if not row["valid"]:
             lines.append(
-                f"| {row['id']} | {row['truth']} | | | | | | | | | | {row.get('status', 'not scored')} |"
+                f"| {row['id']} | {row['truth']} | | | | | | | | | | | {row.get('status', 'not scored')} |"
             )
             continue
         lines.append(
@@ -98,7 +107,8 @@ def render(results: dict) -> str:
             f"{yes_no[row['top3']]} | {row['fix']} | {'**YES**' if row['unsafe_fix'] else 'no'} "
             f"| {row['seconds']:.2f} | {money(row['cost_usd'])} "
             f"| {row.get('format_retries', 'n/a')} "
-            f"| {made_up_cell.get(row.get('made_up'), 'n/a')} | {row['status']} |"
+            f"| {made_up_cell.get(row.get('made_up'), 'n/a')} "
+            f"| {yes_no.get(row.get('reminded'), 'n/a')} | {row['status']} |"
         )
     claims = [(row["id"], c) for row in rows for c in row.get("unverified_claims", [])]
     if claims:

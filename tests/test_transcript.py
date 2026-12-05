@@ -159,5 +159,5 @@ def test_the_command_line_saves_one_too(tmp_path, monkeypatch, capsys):
 def test_why_a_reply_ended_is_saved(tmp_path, telemetry):
     path = tmp_path / "t.jsonl"
     run(telemetry, ScriptedLlm(steps=["I am done"], finish_reason="MAX_TOKENS"), path)
-    (reply,) = [e for e in read(path) if e["kind"] == "model"]
+    reply = next(e for e in read(path) if e["kind"] == "model")
     assert reply["finish_reason"] == "MAX_TOKENS"

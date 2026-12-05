@@ -83,6 +83,7 @@ class Result(BaseModel):
     tool_calls: int = 0
     rejected_reports: int = 0  # right shape, wrong content
     format_retries: int = 0  # tool calls refused for their shape, by the provider or by us
+    reminded: bool = False  # it answered in text and was told once to call submit_report
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0  # time to report, without any waiting for the rate limit

@@ -28,6 +28,9 @@ It can read only `transactions` and `supportloop`. It cannot change anything. A 
 - Every item shown gets an id. A cited id that was never shown is flagged by the evidence
   checker (it is not sent back to the model).
 - A cause other than `unknown` needs evidence.
+- If the model ends with a written answer instead of calling `submit_report`, it is reminded
+  once. The text itself is never accepted as a report. The reminder counts within the cap on
+  model calls and is shown on the scoreboard.
 - Limits per investigation: 10 model calls, 12 reading tool calls, 200,000 tokens, 240 seconds.
 - Long log strings are cut at 300 characters.
 - Anything that looks like a secret in a log line, a setting or a saved error message is

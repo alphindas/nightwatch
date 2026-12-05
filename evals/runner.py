@@ -79,6 +79,7 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
         "tool_calls": result.tool_calls,
         "rejected_reports": result.rejected_reports,
         "format_retries": result.format_retries,
+        "reminded": result.reminded,
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
         "cost_usd": cost_usd(result.model, result.input_tokens, result.output_tokens),
