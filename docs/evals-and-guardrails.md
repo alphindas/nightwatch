@@ -56,6 +56,11 @@ A report with any unverified claim is **made-up evidence**: it does not count fo
 the cause is right, and has its own scoreboard column. `python -m evals.check_only <folder>`
 runs the checker over a saved run without calling a model.
 
+The report must also name at least one **other cause it ruled out**, and why (`ruled_out`).
+Ids and setting claims inside it are checked like the rest. A report that names none is shown
+as such and has its own scoreboard column; it is not counted as made-up evidence. Whether the
+reason really rules that cause out is not checked.
+
 ### Known limitations (blind spots)
 - A setting described in words ("the pool size") or not named ("the timeout was changed").
 - Wording the check does not know, and a claim in the same clause as advice or a denial

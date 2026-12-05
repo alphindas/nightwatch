@@ -6,6 +6,7 @@ Three checks:
   listed changes  every entry in setting_changes: that deploy really changed that setting,
                   from that value to that value
   cited ids       every id in evidence_ids, or written in the text, was really shown
+  ruled out       ids and setting claims in the rejected causes are checked the same way
   text            a clause that says a setting was changed must be about a setting that some
                   deploy really changed, and that change must be listed in setting_changes
 Setting names come from the deploy data; none are written here. The text check goes by
@@ -15,6 +16,7 @@ wording and has blind spots: see docs/evals-and-guardrails.md.
 import re
 from itertools import pairwise
 
+from nightwatch.common.categories import CATEGORIES
 from nightwatch.common.telemetry import Telemetry
 
 SERVICES = ("transactions", "supportloop")
@@ -108,6 +110,22 @@ def claimed_settings(text: str, names: set[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def alternative_problem(report) -> str:
+    """Empty if the report rules out at least one other cause and says why. A report that
+    names no cause ("unknown") does not need to."""
+    best = report.guesses[0]
+    if best.category == "unknown":
+        return ""
+    if not report.ruled_out:
+        return "none is named"
+    for other in report.ruled_out:
+        known = other.service in SERVICES and other.category in CATEGORIES
+        different = (other.service, other.category) != (best.service, best.category)
+        if known and different and other.category != "unknown" and other.reason.strip():
+            return ""
+    return "none is a different, listed cause with a reason"
+
+
 async def check_claims(
     report, evidence: dict, telemetry: Telemetry, require_listed: bool = True
 ) -> list[str]:
@@ -121,7 +139,10 @@ async def check_claims(
     ever_changed = {name for changed in changes.values() for name in changed}
 
     texts = [guess.explanation for guess in report.guesses] + [report.fix.reason]
+    texts += [other.reason for other in report.ruled_out]
     cited = list(report.evidence_ids)
+    for other in report.ruled_out:
+        cited += other.evidence_ids
     for text in texts:
         cited += CITED.findall(text)
     problems += [

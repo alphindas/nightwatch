@@ -85,6 +85,7 @@ async def evaluate(scenario: Scenario, folder: Path, model) -> dict:
         "cost_usd": cost_usd(result.model, result.input_tokens, result.output_tokens),
         **score(result.report, scenario, result.unverified_claims),
         "unverified_claims": result.unverified_claims,
+        "ruled_out_one": not result.alternative_problem if result.report else False,
     }
     (folder / f"{scenario.id}.md").write_text(render(alert, result))
     return row

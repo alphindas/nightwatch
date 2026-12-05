@@ -24,7 +24,7 @@ from nightwatch.common.categories import CATEGORIES, FIX_ACTIONS
 from nightwatch.common.lab_filter import mentions_lab
 from nightwatch.common.masking import mask_text
 from nightwatch.common.telemetry import LocalTelemetry, Telemetry, make_telemetry
-from nightwatch.safety.claims import check_claims
+from nightwatch.safety.claims import alternative_problem, check_claims
 
 from .format_errors import REPORT_EXAMPLE, FormatErrors
 from .rate_limit import RateLimited, Waits, current_waits
@@ -70,6 +70,8 @@ How to work:
 - Only cite ids you were shown. If the evidence is not enough, say unknown.
 - Only say a setting was changed if get_deploys showed that change, and list it in
   setting_changes. Everything you claim is checked against the data.
+- Name in ruled_out at least one other cause you considered, and what in the data speaks
+  against it.
 - Nothing you suggest is carried out. A person decides.
 
 Possible causes:
@@ -215,6 +217,7 @@ async def investigate(
     elif formats.report_refused and result.status not in ("time_limit", "rate_limited"):
         result.status = "bad_report_format"
     if result.report:
+        result.alternative_problem = alternative_problem(result.report)
         try:
             result.unverified_claims = await check_claims(result.report, result.evidence, telemetry)
         except Exception as error:  # noqa: BLE001  e.g. a cloud rate limit: say so, keep the report

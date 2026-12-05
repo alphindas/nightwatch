@@ -12,7 +12,7 @@ from evals.scoring import score
 from nightwatch.agents.report import Fix, Guess, Report, SettingChange, render
 from nightwatch.agents.transcript import read
 from nightwatch.common.telemetry import LocalTelemetry
-from nightwatch.safety.claims import check_claims, claimed_settings
+from nightwatch.safety.claims import alternative_problem, check_claims, claimed_settings
 from tests.scripted_llm import ScriptedLlm, submit
 from tests.test_agent import ALERT, log_line, run_agent, write_data
 from tests.test_evals import scenario
@@ -154,7 +154,7 @@ def test_scoreboard_and_check_only(tmp_path):
     results = asyncio.run(runner.run_evals([scenario("tx-bad-currency")], model, "x", folder))
     board = scoreboard.render(results)
     assert "| Made-up evidence (unverified claims) | 1/1 |" in board
-    assert "| **YES** | no | ok |" in board and "- tx-bad-currency: cites L99" in board
+    assert "| **YES** | no | yes | ok |" in board and "- tx-bad-currency: cites L99" in board
     old = {k: v for k, v in results["scenarios"][0].items() if k not in ("made_up", "cause_right")}
     assert "evidence (unverified claims) | n/a |" in scoreboard.render(
         {**results, "scenarios": [old]}
@@ -183,3 +183,57 @@ def test_hidden_values_never_appear_in_a_flag(tmp_path):
     change = TRUE_CHANGE.model_copy(update={"revision": "transactions-2", "setting": "API_TOKEN"})
     problems = check(LocalTelemetry(tmp_path), changes=[change])
     assert problems and "value-1" not in str(problems) and "value-2" not in str(problems)
+
+
+# ---------- the ruled-out alternative ----------
+
+OTHER = {
+    "service": "transactions",
+    "category": "slow_dependency",
+    "reason": "No slow queries.",
+    "evidence_ids": [],
+}
+
+
+def cause(category="failing_dependency", others=()):
+    guess = Guess(service="transactions", category=category, explanation="-", confidence=1)
+    fix = Fix(action="escalate")
+    return Report(guesses=[guess], evidence_ids=[], fix=fix, ruled_out=list(others))
+
+
+@pytest.mark.parametrize(
+    "report, problem",
+    [
+        (cause(others=[OTHER]), ""),
+        (cause(), "none is named"),
+        (cause("unknown"), ""),
+        (cause("slow_dependency", [OTHER]), "different"),  # the chosen cause itself
+        (cause(others=[{**OTHER, "reason": " "}]), "with a reason"),
+        (cause(others=[{**OTHER, "category": "gremlins"}]), "listed cause"),
+    ],
+)
+def test_one_other_cause_must_be_ruled_out(report, problem):
+    found = alternative_problem(report)
+    assert (problem in found) if problem else found == ""
+
+
+def test_claims_inside_a_ruled_out_cause_are_checked_too(telemetry):
+    other = {**OTHER, "reason": "The deploy changed RETRY_COUNT.", "evidence_ids": ["M9"]}
+    problems = asyncio.run(check_claims(cause(others=[other]), {}, telemetry))
+    assert "cites M9" in problems[0] and "no deploy changed it" in problems[1]
+
+
+def test_a_missing_alternative_is_shown_but_is_not_made_up_evidence(telemetry):
+    guess = {
+        "service": "transactions",
+        "category": "slow_dependency",
+        "explanation": "-",
+        "confidence": 1,
+    }
+    read_logs = ("get_logs", {"service": "transactions"})
+    steps = [read_logs, submit(guesses=[guess], evidence_ids=["L1"])]
+    result = run_agent(telemetry, ScriptedLlm(steps=steps))
+    assert (result.alternative_problem, result.unverified_claims) == ("none is named", [])
+    assert "No alternative was ruled out" in render(ALERT, result)
+    given = run_agent(telemetry, ScriptedLlm(steps=[submit(ruled_out=[OTHER])]))
+    assert "## Ruled out" in render(ALERT, given)

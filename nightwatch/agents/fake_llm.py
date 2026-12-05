@@ -78,6 +78,14 @@ class FakeLlm(BaseLlm):
             "evidence_ids": cited,
             "fix_action": "escalate",
             "fix_reason": "Fixed rule of the fake model.",
+            "ruled_out": [
+                {
+                    "service": service,
+                    "category": "expensive_model",
+                    "reason": "Fixed entry of the fake model.",
+                    "evidence_ids": [],
+                }
+            ],
         }
         if not cited:
             report["guesses"] = [{**report["guesses"][0], "category": "unknown"}]

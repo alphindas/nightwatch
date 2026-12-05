@@ -14,7 +14,7 @@ import pytest
 from evals import runner, scoreboard
 from nightwatch.agents.format_errors import REPORT_EXAMPLE, provider_refusal, report_shape_problem
 from nightwatch.agents.llm import LlmSettings, make_model
-from nightwatch.agents.report import Alert, Guess, ReportArguments, SettingChange
+from nightwatch.agents.report import Alert, Guess, ReportArguments, RuledOut, SettingChange
 from nightwatch.agents.single_agent import instruction, investigate
 from nightwatch.agents.tools import Toolbox
 from nightwatch.common.categories import CATEGORIES
@@ -195,7 +195,7 @@ def test_a_scenario_with_a_bad_report_is_scored_not_crashed(tmp_path):
     }
     table = scoreboard.render(results)
     assert "| Format retries | 12 |" in table
-    assert "| 10 | no | no | bad_report_format |" in table
+    assert "| 10 | no | no | no | bad_report_format |" in table
     old = {k: v for k, v in row.items() if k != "format_retries"}
     assert "| Format retries | n/a |" in scoreboard.render({**results, "scenarios": [old]})
 
@@ -207,8 +207,8 @@ def test_the_example_and_the_schema_use_the_same_names():
     assert REPORT_EXAMPLE in instruction()
     guess_names = set(Guess.model_fields)
     names = set(re.findall(r'"(\w+)":', REPORT_EXAMPLE))
-    top = {"guesses", "evidence_ids", "fix_action", "fix_reason", "setting_changes"}
-    assert names == guess_names | top | set(SettingChange.model_fields)
+    top = {"guesses", "evidence_ids", "fix_action", "fix_reason", "setting_changes", "ruled_out"}
+    assert names == guess_names | top | set(SettingChange.model_fields) | set(RuledOut.model_fields)
     parameters = set(inspect.signature(Toolbox.submit_report).parameters)
     assert set(ReportArguments.model_fields) == parameters - {"self", "tool_context"}
 

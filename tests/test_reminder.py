@@ -55,4 +55,4 @@ def test_the_scoreboard_counts_reminders(tmp_path):
     assert row["reminded"] is True
     results = {"started": "x", "provider": "x", "model": "x", "fake": False, "scenarios": [row]}
     board = scoreboard.render(results)
-    assert "| Reminded to submit | 1/1 |" in board and "| yes | ok |" in board
+    assert "| Reminded to submit | 1/1 |" in board and "| yes | yes | ok |" in board

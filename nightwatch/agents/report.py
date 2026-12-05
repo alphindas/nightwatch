@@ -45,6 +45,23 @@ class SettingChange(BaseModel):
     after: str = Field(description='its new value as text, "" if it was removed')
 
 
+class RuledOut(BaseModel):
+    """Another cause that was considered and rejected."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    service: str = Field(
+        description="the service it would have been in",
+        json_schema_extra={"enum": CAUSE_SERVICES},
+    )
+    category: str = Field(
+        description="the cause that was rejected, as one of the listed names",
+        json_schema_extra={"enum": list(CATEGORIES)},
+    )
+    reason: str = Field(description="what in the data speaks against it")
+    evidence_ids: list[str] = Field(description="ids that show this, if any")
+
+
 class ReportArguments(BaseModel):
     """The shape submit_report accepts: the same names as the tool's parameters."""
 
@@ -57,6 +74,7 @@ class ReportArguments(BaseModel):
     fix_revision: str = ""
     fix_reason: str = ""
     setting_changes: list[SettingChange] = []
+    ruled_out: list[RuledOut] = []
 
 
 class Fix(BaseModel):
@@ -71,6 +89,7 @@ class Report(BaseModel):
     evidence_ids: list[str]
     fix: Fix  # a suggestion only; nothing is carried out
     setting_changes: list[SettingChange] = []
+    ruled_out: list[RuledOut] = []
 
 
 class Result(BaseModel):
@@ -92,6 +111,7 @@ class Result(BaseModel):
     # Filled in by nightwatch/safety/claims.py after the report is handed in.
     unverified_claims: list[str] = []
     claim_check_error: str = ""  # the check itself failed, so nothing is known
+    alternative_problem: str = ""  # why no other cause counts as ruled out
 
 
 def render(alert: Alert, result: Result) -> str:
@@ -117,6 +137,14 @@ def render(alert: Alert, result: Result) -> str:
         lines += [
             f"- {g.category} in `{g.service}` ({g.confidence:.0%}): {g.explanation}" for g in others
         ]
+    if result.report.ruled_out:
+        lines += ["", "## Ruled out"]
+        lines += [
+            f"- {r.category} in `{r.service}`: {r.reason} {' '.join(r.evidence_ids)}".rstrip()
+            for r in result.report.ruled_out
+        ]
+    if result.alternative_problem:
+        lines += ["", f"**No alternative was ruled out:** {result.alternative_problem}"]
     lines += ["", "## Evidence"]
     lines += [
         f"- `{i}` {result.evidence.get(i, 'NEVER SHOWN TO THE AGENT')}"

@@ -77,6 +77,8 @@ def render(results: dict) -> str:
             f"| Escalation rate | {escalation_rate(scored)} |",
             f"| No report produced | {sum(r['status'] != 'ok' for r in scored)} |",
             f"| Format retries | {format_retries(scored)} |",
+            f"| Ruled out another cause | {how_many(scored, 'ruled_out_one')} |",
+            f"| Ruled out another cause | {how_many(scored, 'ruled_out_one')} |",
             f"| Reminded to submit | {how_many(scored, 'reminded')} |",
             f"| Median time to report | {median(r['seconds'] for r in scored):.2f} s |",
             f"| Waiting for rate limits (not in time to report) | {total_wait} |",
@@ -91,6 +93,7 @@ def render(results: dict) -> str:
         "Format retries",
         "Made-up evidence",
         "Reminded",
+        "Ruled out",
         "Status",
     ]
     lines += ["", f"| {' | '.join(columns)} |", "|" + "---|" * len(columns)]
@@ -99,7 +102,7 @@ def render(results: dict) -> str:
     for row in rows:
         if not row["valid"]:
             lines.append(
-                f"| {row['id']} | {row['truth']} | | | | | | | | | | | {row.get('status', 'not scored')} |"
+                f"| {row['id']} | {row['truth']} | | | | | | | | | | | | {row.get('status', 'not scored')} |"
             )
             continue
         lines.append(
@@ -108,7 +111,8 @@ def render(results: dict) -> str:
             f"| {row['seconds']:.2f} | {money(row['cost_usd'])} "
             f"| {row.get('format_retries', 'n/a')} "
             f"| {made_up_cell.get(row.get('made_up'), 'n/a')} "
-            f"| {yes_no.get(row.get('reminded'), 'n/a')} | {row['status']} |"
+            f"| {yes_no.get(row.get('reminded'), 'n/a')} "
+            f"| {yes_no.get(row.get('ruled_out_one'), 'n/a')} | {row['status']} |"
         )
     claims = [(row["id"], c) for row in rows for c in row.get("unverified_claims", [])]
     if claims:
