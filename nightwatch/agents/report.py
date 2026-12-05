@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nightwatch.common.categories import CATEGORIES
 
+from .evidence_groups import group_evidence
+
 # Listed in the schema the model is shown. The values are still checked by the report tool.
 CAUSE_SERVICES = ["transactions", "supportloop"]
 
@@ -147,8 +149,8 @@ def render(alert: Alert, result: Result) -> str:
         lines += ["", f"**No alternative was ruled out:** {result.alternative_problem}"]
     lines += ["", "## Evidence"]
     lines += [
-        f"- `{i}` {result.evidence.get(i, 'NEVER SHOWN TO THE AGENT')}"
-        for i in result.report.evidence_ids
+        f"- {' '.join(f'`{i}`' for i in ids)} {description}"
+        for ids, description in group_evidence(result.report.evidence_ids, result.evidence)
     ]
     if result.report.setting_changes:
         lines += ["", "## Setting changes the report relies on"]

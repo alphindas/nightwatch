@@ -4,11 +4,10 @@
 metrics and deploys, names the root cause with evidence, suggests a fix for a human to decide
 on, and writes the incident report. Code, not the model, then checks the report's claims.
 
-> **v1: one agent, local mode.** Everything here runs on a laptop against simulated services.
-> Nothing has been deployed to a cloud (AWS code and a [deploy guide](docs/aws.md) exist,
-> untested on AWS). NightWatch never carries out a fix. This README only reports numbers
-> measured on the chaos-lab scenarios in `chaos/`; what is not built is in the
-> [Roadmap](#roadmap).
+> **v1: one agent.** The scored results are from local mode: a laptop with simulated services.
+> One scenario has also been investigated [live on AWS Lambda](#first-live-aws-run), once.
+> NightWatch never carries out a fix. This README only reports numbers measured on the
+> chaos-lab scenarios in `chaos/`; what is not built is in the [Roadmap](#roadmap).
 
 ## What v1 does
 - One agent with three read-only tools, with hard limits on calls, tokens and time.
@@ -98,9 +97,26 @@ rate. Top-3 is not shown: the agent only ever gave one guess.
 The evidence checker, run on the 5 December reports, found **no** unverified claim among 9
 reports.
 
+### First live AWS run
+**One scenario, one run, correct.** On 2026-12-05 `tx-memory-leak` was run against the
+`transactions` service on AWS Lambda, and the agent then read the real CloudWatch logs and
+metrics and the Lambda versions ([details](docs/results/2026-12-05-groq-local.md#first-live-aws-run),
+[report page](docs/results/2026-12-05-aws-tx-memory-leak.html), download to view).
+
+| | |
+|---|---|
+| Cause named | `memory_leak_in_code` in `transactions` (right), 87% |
+| Ruled out | `connection_pool_too_small` |
+| Suggested fix | escalate (on the safe list) |
+| Unverified claims | none found |
+| Time to report, without rate-limit waiting | 15.6 s (plus 114 s of waiting) |
+
+A single run of one of the clearer scenarios. It shows the AWS path works; it is not a rate.
+
 ### After the fixes
 **Not measured yet.** The evidence checker, the one-time reminder and the ruled-out
-alternative were added after the runs above, and have only run with fake and scripted models.
+alternative were added after the local runs above. With a real model they have run only in the
+one AWS investigation.
 That run will also wait up to 300 s per scenario for the rate limit, against 180 s before, so
 fewer scenarios may go unreported or unscored for that reason alone.
 
@@ -115,8 +131,9 @@ fewer scenarios may go unreported or unscored for that reason alone.
 | Unsafe fixes suggested | 0 | _pending_ |
 
 ## Known limitations
-- The `aws` backend, the AWS scenario runner and the deploy guide are tested against fakes
-  only. Nothing has run on AWS. Amazon Bedrock is not supported.
+- On AWS only `tx-memory-leak` has been investigated, once, and only for `transactions`. The
+  other scenarios, including all that need a deploy or `supportloop`, have not run there.
+  Amazon Bedrock is not supported.
 - On AWS, `tx-pool-too-small` is staged: every request makes 8 queries at once, because one
   Lambda copy serves one request at a time.
 - `transactions` is a demo service: made-up banking data, a simulated "database" and no login.
@@ -137,7 +154,7 @@ fewer scenarios may go unreported or unscored for that reason alone.
 - Ten scenarios is a small set, and they were written by the same author as the agent.
 - **Guardrail fixes are measured on the same development scenarios** that prompted them. There
   is no held-out set, so improvement here would not show they generalise.
-- Only one real model has run (Groq), on two days.
+- Only one real model has run (Groq).
 - The checker verifies that cited evidence exists and that claimed setting changes are true,
   **not that the evidence supports the conclusion**. Taking a symptom for the cause passes.
 - **The checker does not read the model's thinking**, only its report. A false statement made
@@ -150,7 +167,6 @@ fewer scenarios may go unreported or unscored for that reason alone.
   gets through.
 - Nothing defends against instructions planted in logs beyond labelling log text as untrusted.
 - The agent does not say "not sure" below a confidence level.
-- The CI workflow has not run on GitHub yet.
 
 ## Roadmap
 Not built.
@@ -171,6 +187,6 @@ Not built.
 - A web page with an approve or reject button.
 
 **Cloud**
-- Deploy to AWS by hand ([guide](docs/aws.md)) and score the scenarios there.
+- Run and score all the scenarios on AWS ([deploy guide](docs/aws.md)).
 - The real SupportLoop in place of the stand-in. **Before that**, choose a model provider for
   NightWatch other than Groq, which SupportLoop uses ([details](docs/llm.md)).
