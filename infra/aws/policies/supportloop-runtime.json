@@ -1,0 +1,57 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteItsOwnLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:ap-southeast-2:ACCOUNT_ID:log-group:/aws/lambda/supportloop:*"
+    },
+    {
+      "Sid": "ReadItsOwnParameters",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": [
+        "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/supportloop/admin-token",
+        "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/supportloop/runtime-flags"
+      ]
+    },
+    {
+      "Sid": "WriteOnlyTheSwitches",
+      "Effect": "Allow",
+      "Action": "ssm:PutParameter",
+      "Resource": "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/supportloop/runtime-flags"
+    },
+    {
+      "Sid": "CallTheTransactionsUrl",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunctionUrl",
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions:live"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "lambda:FunctionUrlAuthType": "AWS_IAM"
+        }
+      }
+    },
+    {
+      "Sid": "InvokeOnlyThroughThatUrl",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions:live"
+      ],
+      "Condition": {
+        "Bool": {
+          "lambda:InvokedViaFunctionUrl": "true"
+        }
+      }
+    }
+  ]
+}

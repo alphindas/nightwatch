@@ -3,13 +3,46 @@ name = "nightwatch"
 version = "0.1.0"
 description = "AI on-call engineer for AI apps"
 requires-python = ">=3.11"
-dependencies = []   # added one at a time as each piece is built
+# What NightWatch itself needs; added as each piece is built.
+dependencies = [
+    "google-adk==2.15.1",
+    "google-auth==2.63.2",
+    "google-genai==2.34.0",
+    "httpx2==2.17.0",
+    "mcp==2.3.0",
+    "pyyaml==6.0.4",
+    "requests==2.34.2",
+]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+transactions = [
+    "botocore==1.44.18",
+    "fastapi==0.165.0",
+    "pydantic==2.14.4",
+    "uvicorn==0.55.0",
+]
+supportloop = [
+    "botocore==1.44.18",
+    "fastapi==0.165.0",
+    "google-auth==2.63.2",
+    "httpx2==2.17.0",
+    "pydantic==2.14.4",
+    "requests==2.34.2",
+    "uvicorn==0.55.0",
+]
+# Only for NIGHTWATCH_MODE=aws. "crt" is needed to use an `aws login` session on a laptop.
+aws = ["boto3[crt]==1.44.18"]
+# Only for LLM_PROVIDER=groq. Never 1.82.7 or 1.82.8 (compromised releases).
+groq = ["litellm==1.106.2"]
+dev = ["boto3==1.44.18", "httpx2==2.17.0", "pytest==9.2.0", "ruff==0.17.6"]
+
+# Only "nightwatch" is a Python package to install; the other folders are not.
+[tool.setuptools.packages.find]
+include = ["nightwatch*"]
 
 [tool.ruff]
 line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

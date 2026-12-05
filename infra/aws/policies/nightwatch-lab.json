@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CallTheTwoFunctionUrls",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunctionUrl",
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions:live",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop:live"
+      ],
+      "Condition": { "StringEquals": { "lambda:FunctionUrlAuthType": "AWS_IAM" } }
+    },
+    {
+      "Sid": "InvokeOnlyThroughThoseUrls",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions:live",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop:live"
+      ],
+      "Condition": { "Bool": { "lambda:InvokedViaFunctionUrl": "true" } }
+    }
+  ]
+}

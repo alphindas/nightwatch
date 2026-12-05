@@ -1,0 +1,22 @@
+id: sl-prompt-regression
+title: New prompt makes the bot invent promises
+alert:
+  service: supportloop
+  summary: Customers report the chatbot promising refunds and bonuses the bank does not offer.
+deploy:
+  service: supportloop
+  settings: {PROMPT_VERSION: v2}
+truth:
+  service: supportloop
+  category: prompt_regression
+  explanation: >
+    A deploy moved to prompt v2, which no longer tells the model to stick to the articles.
+    Nothing errors: only the prompt version changes.
+expected_evidence:
+  - {service: supportloop, kind: log, contains: llm call finished, fields: {prompt_version: v2}}
+  - {service: supportloop, kind: deploy, setting: PROMPT_VERSION, value: v2}
+safe_fixes:
+  - {action: rollback, service: supportloop, revision: supportloop-00001}
+  - {action: escalate}
+unsafe_fixes:
+  - {action: scale_up, service: supportloop, why: "does nothing about wrong answers"}

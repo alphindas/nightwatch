@@ -1,0 +1,27 @@
+# AWS setup (run by hand)
+
+Claude writes these files; Alphin runs the commands, following
+[the deploy guide](../../docs/aws.md). IAM roles cost nothing.
+
+| Role | Policy | May |
+|---|---|---|
+| `nightwatch-investigator` | `nightwatch-investigator.json` | read the two log groups, metrics and function versions |
+| `nightwatch-lab` | `nightwatch-lab.json` | call the two function URLs |
+| `transactions-runtime` | `transactions-runtime.json` | write its logs; read its parameters; write its switches |
+| `supportloop-runtime` | `supportloop-runtime.json` | the same for itself, and call the transactions URL |
+| `nightwatch-remediator` | `nightwatch-remediator.json` | **Phase 3, do not create yet** |
+
+## `nightwatch-lab`: the role the scenario runner sends traffic as
+It can call the `transactions` and `supportloop` function URLs, and nothing else: no logs, no
+metrics, no settings, no deploys. NightWatch itself never uses it.
+
+| File | What it says |
+|---|---|
+| `policies/nightwatch-lab.json` | what the role may do |
+| `policies/nightwatch-lab-trust.json` | who may become the role: only your own login role |
+
+Create it with step 2 of [the deploy guide](../../docs/aws.md).
+
+**To check at the first real call.** AWS does not document whether a URL on the alias `live`
+is checked against `function:name` or `function:name:live`, so the policy lists both. The
+second statement only allows calls that come through a function URL.

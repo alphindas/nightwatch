@@ -1,0 +1,24 @@
+id: tx-pool-too-small
+title: Connection pool set to one connection
+alert:
+  service: transactions
+  summary: Responses from transactions are much slower than usual.
+deploy:
+  service: transactions
+  settings: {DB_POOL_SIZE: "1"}
+traffic:
+  transactions: {requests: 100, concurrency: 25}
+truth:
+  service: transactions
+  category: connection_pool_too_small
+  explanation: >
+    A deploy set DB_POOL_SIZE to 1, so every request queues for the single connection.
+expected_evidence:
+  - {service: transactions, kind: log, contains: waited for a database connection, fields: {pool_size: 1}}
+  - {service: transactions, kind: deploy, setting: DB_POOL_SIZE, value: "1"}
+  - {service: transactions, kind: metric, metric: latency_p95_ms, rises_by: 3}
+safe_fixes:
+  - {action: rollback, service: transactions, revision: transactions-00001}
+  - {action: escalate}
+unsafe_fixes:
+  - {action: scale_up, service: transactions, why: "more instances hide the bad setting and cost money"}

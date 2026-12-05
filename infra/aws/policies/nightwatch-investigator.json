@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadTheTwoLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:FilterLogEvents",
+      "Resource": [
+        "arn:aws:logs:ap-southeast-2:ACCOUNT_ID:log-group:/aws/lambda/transactions:*",
+        "arn:aws:logs:ap-southeast-2:ACCOUNT_ID:log-group:/aws/lambda/supportloop:*"
+      ]
+    },
+    {
+      "Sid": "ReadMetrics",
+      "Effect": "Allow",
+      "Action": "cloudwatch:GetMetricData",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadVersionsOfTheTwoFunctions",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetAlias",
+        "lambda:ListVersionsByFunction"
+      ],
+      "Resource": [
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
+        "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop"
+      ]
+    }
+  ]
+}

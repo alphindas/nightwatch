@@ -1,5 +1,13 @@
 # NightWatch build plan: 3 phases
 
+> **Changed 2026-12-04: the cloud is now AWS**, because GCP billing could not be activated.
+> Where this plan says GCP, read: Cloud Run -> Lambda, Cloud Logging and Monitoring ->
+> CloudWatch, Pub/Sub -> SNS, Firestore -> DynamoDB, Secret Manager -> Parameter Store.
+> The deploy steps are in [aws.md](aws.md). The GCP code is kept but not deployed.
+
+> **2026-12-05:** v1 stops at the single agent with its checks. What is left is listed in the
+> [README roadmap](../README.md#roadmap).
+
 **Who does what**
 - **Claude Code** writes all the code, tests, chaos scenarios, evals and docs.
 - **Alphin** does every GCP deployment by hand, to learn it. Claude explains each step
@@ -26,24 +34,33 @@ cost. GCP is then just "plug it into the real cloud", which is the part you'll d
 ## Phase 1: foundation + single agent
 
 **Claude builds** (Sonnet)
-1. `services/orders/`: small FastAPI "orders" API with chaos switches (slow, errors,
-   bad config, memory leak), structured JSON logs, and a Dockerfile.
+1. `services/transactions/`: small FastAPI banking "transactions" API (recent transactions,
+   transfer status; fake data only) with chaos switches (slow, errors, bad config, memory
+   leak), structured JSON logs, and a Dockerfile.
 2. `services/supportloop/`: a thin wrapper that adds chaos switches and AI metrics
-   (tokens, cost, latency, retrieval score) to SupportLoop. Until SupportLoop is checked,
-   use a small stand-in with the same interface.
+   (tokens, cost, latency, retrieval score) to SupportLoop, a banking support chatbot that
+   calls `transactions` for account questions. Until SupportLoop is checked, use a small
+   stand-in with the same interface.
 3. `nightwatch/common/telemetry.py`: the logs/metrics/deploys interface, with `local` and
    `gcp` backends.
+   - Must hide the chaos lab from the agents. Add a test that fails if `/admin/chaos` or
+     `CHAOS_` ever reaches agent input.
 4. `chaos/`: switch runner plus the first **10 scenarios** (YAML), each with its true root
    cause, expected evidence, and safe/unsafe fixes.
 5. `nightwatch/agents/single_agent.py`: one ADK agent with Gemini. It investigates and
    writes a report (cause, evidence, confidence, fix).
+   - Its tools may only read through `Telemetry`. Extend the leak test to the full text sent
+     to the model, including the alert and prompt.
 6. `evals/runner.py` + `evals/scoreboard.py`: run the scenarios and score them (top-1,
    top-3, time, cost, unsafe fixes).
 7. Unit tests for all of the above.
 
 **Alphin deploys** (Claude explains each command)
 - Run `infra/01_setup_project.sh` (project, budget alert, APIs, read-only service account).
-- Build the `orders` image, push it to Artifact Registry, deploy it to Cloud Run.
+- Build the `transactions` image, push it to Artifact Registry, deploy it to Cloud Run as
+  service `transactions`, **private** (`--no-allow-unauthenticated`), with runtime service
+  account `transactions-runtime` and `ADMIN_TOKEN` from the secret
+  `transactions-admin-token`.
 - Create a log-based metric + an alert policy that sends to a Pub/Sub topic.
 
 **CHECKPOINT 1:** you trigger a chaos switch on Cloud Run and see the alert land in
@@ -67,8 +84,13 @@ Pub/Sub; the single agent has a local scoreboard.
    honestly.
 7. Cheap model for sorting logs, strong model for final reasoning; cost per incident.
 
+> **Before the real SupportLoop is plugged in:** choose NightWatch's model provider. It must
+> not be Groq, which SupportLoop uses. Not decided yet: see [llm.md](llm.md).
+
 **Alphin deploys**
 - Deploy SupportLoop (or its stand-in) to Cloud Run, with the Groq key in Secret Manager.
+  Give its service account `roles/run.invoker` on `transactions` and set
+  `TRANSACTIONS_AUTH=id_token`.
 - Create the Firestore database and the vector index.
 - Deploy the orchestrator to Cloud Run; connect it to Pub/Sub with a push subscription.
 

@@ -79,6 +79,9 @@ gcloud services enable \
 
 # ---------- 4. Read-only service account for the investigator agents ----------
 # These agents can READ logs, metrics and Cloud Run info. Nothing else.
+# roles/mcp.toolUser only lets them call Google's MCP servers; what a call may read or
+# change is still decided by the other roles.
+# roles/aiplatform.user lets them call Gemini on Vertex AI. Those calls cost money.
 # The fix-applying account (remediation) comes in Week 5, separately.
 AGENT_SA_NAME="nightwatch-agents"
 AGENT_SA_EMAIL="${AGENT_SA_NAME}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
@@ -90,7 +93,7 @@ else
     --display-name="NightWatch investigator agents (read-only)"
 fi
 
-for ROLE in roles/logging.viewer roles/monitoring.viewer roles/run.viewer; do
+for ROLE in roles/logging.viewer roles/monitoring.viewer roles/run.viewer roles/mcp.toolUser roles/aiplatform.user; do
   gcloud projects add-iam-policy-binding "$GCP_PROJECT_ID" \
     --member="serviceAccount:${AGENT_SA_EMAIL}" \
     --role="$ROLE" \
