@@ -46,7 +46,7 @@ python -m chaos.runner --gcp tx-memory-leak
 - **Never yet run against a real project.**
 
 ## Against AWS Lambda (`--aws`)
-Not yet run against a real deployment.
+Only `tx-memory-leak` has been run against a real deployment, once (2026-12-05).
 
 ```bash
 export AWS_REGION=ap-southeast-2

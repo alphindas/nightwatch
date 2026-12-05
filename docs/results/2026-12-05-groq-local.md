@@ -90,3 +90,35 @@ The [first run](2026-12-04-groq-local.md) saved no transcripts. Applying only th
 its saved report for `sl-dependency-down` does flag its false claim that a deploy set
 `DB_POOL_SIZE`. That claim is the reason the checker was built, so this shows it works as
 intended, not how often it will catch new ones.
+
+## First live AWS run
+Separate from everything above: this is **not** local mode, and it is **one scenario, run
+once**.
+
+| | |
+|---|---|
+| Scenario | `tx-memory-leak` (no deploy: a switch makes the service leak memory) |
+| Where | the `transactions` service on AWS Lambda, ap-southeast-2 |
+| What the agent read | CloudWatch logs and metrics and the Lambda versions, as the read-only role |
+| Model | `groq/openai/gpt-oss-120b` (free plan) |
+| Code | commit `1c9e48e` |
+| Alert | 06:22:50 UTC, started by hand; the memory warnings were at 06:00:57-06:01:02 |
+
+| Result | |
+|---|---|
+| Cause | `memory_leak_in_code` in `transactions`, 87%: **right** |
+| Ruled out | `connection_pool_too_small` |
+| Fix | escalate: on the scenario's safe list |
+| Evidence cited | the memory metric and 15 "high memory usage" warnings, 281.8 to 296.0 MB |
+| Checker | no unverified claim; no format retry, rejected report or reminder |
+| Calls | 5 model, 4 tool |
+| Time | 15.6 s, plus 114 s waiting for the rate limit |
+| Tokens | 12,695 in, 1,445 out (about $0.005 at list price) |
+
+[Report page](2026-12-05-aws-tx-memory-leak.html) (download it to view).
+
+Read it narrowly:
+- The answer was graded by hand against the scenario's written cause, not by the eval runner.
+- The alert was typed in by hand; no CloudWatch alarm started the investigation.
+- The report says no connection errors appear in the logs. The agent read the newest 50 log
+  lines, and the checker does not verify a statement like that.

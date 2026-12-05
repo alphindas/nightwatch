@@ -14,6 +14,8 @@ import json
 from html import escape
 from pathlib import Path
 
+from nightwatch.agents.evidence_groups import group_evidence
+
 STYLE = """
 body{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;
 color:#1d2430;background:#fff}
@@ -107,9 +109,8 @@ def report_sections(result: dict) -> list[str]:
             f"<p>{text(guess['explanation'])}</p>"
         )
     rows = "".join(
-        f"<tr><td><code>{text(i)}</code></td>"
-        f"<td><code>{text(evidence.get(i, 'NEVER SHOWN TO THE AGENT'))}</code></td></tr>"
-        for i in report["evidence_ids"]
+        f"<tr><td><code>{text(' '.join(ids))}</code></td><td><code>{text(what)}</code></td></tr>"
+        for ids, what in group_evidence(report["evidence_ids"], evidence)
     )
     html.append(
         f"<h2>Evidence cited</h2><table><tr><th>Id</th><th>What it is</th></tr>{rows}</table>"
