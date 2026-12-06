@@ -14,15 +14,17 @@ RETRIES = Config(retries={"mode": "standard", "max_attempts": 8})
 
 INVESTIGATOR_ROLE = "nightwatch-investigator"
 
-HOW_TO_FIX = f"""
+
+def how_to_fix(role: str) -> str:
+    return f"""
 On a laptop, add this to ~/.aws/config (with your own account number):
 
-  [profile {INVESTIGATOR_ROLE}]
-  role_arn = arn:aws:iam::<account-id>:role/{INVESTIGATOR_ROLE}
+  [profile {role}]
+  role_arn = arn:aws:iam::<account-id>:role/{role}
   source_profile = default
   region = ap-southeast-2
 
-then run:  export AWS_PROFILE={INVESTIGATOR_ROLE}
+then run:  export AWS_PROFILE={role}
 
 The role must already exist. If your login has expired, log in again first."""
 
@@ -45,8 +47,8 @@ def role_name(arn: str) -> str:
     return rest.split("/")[0] if kind == "assumed-role" else ""
 
 
-def require_investigator_role(region: str, sts=None) -> None:
-    """Stop unless AWS says we are the investigator role. sts is only passed in by tests.
+def require_role(region: str, wanted: str, sts=None) -> None:
+    """Stop unless AWS says we are the wanted role. sts is only passed in by tests.
 
     This checks the role's name, not what it is allowed to do: that is set by its policy.
     """
@@ -55,11 +57,16 @@ def require_investigator_role(region: str, sts=None) -> None:
         arn = sts.get_caller_identity()["Arn"]  # needs no permission
     except (BotoCoreError, ClientError) as problem:
         raise WrongRole(
-            f"NightWatch could not log in to AWS as {INVESTIGATOR_ROLE}: {problem}\n{HOW_TO_FIX}"
+            f"NightWatch could not log in to AWS as {wanted}: {problem}\n{how_to_fix(wanted)}"
         ) from None
-    if role_name(arn) != INVESTIGATOR_ROLE:
+    if role_name(arn) != wanted:
         who = role_name(arn) or arn.rsplit(":", 1)[-1]
         raise WrongRole(
-            f"NightWatch only runs in aws mode as the read-only role {INVESTIGATOR_ROLE}, "
-            f"but it is logged in as {who}.\n{HOW_TO_FIX}"
+            f"This only runs as the role {wanted}, "
+            f"but it is logged in as {who}.\n{how_to_fix(wanted)}"
         )
+
+
+def require_investigator_role(region: str, sts=None) -> None:
+    """Reading in aws mode is only ever done as the read-only role."""
+    require_role(region, INVESTIGATOR_ROLE, sts)

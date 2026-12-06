@@ -46,6 +46,7 @@ PRICE_CHANGE_DAY = date(2027, 1, 1)
 PRICES_AFTER_CHANGE = {"gemini-3.8-flash": (1.50, 7.50)}
 
 log = logging.getLogger("nightwatch")
+no_pacing = Pacer(0)  # Gemini has no token budget here; the pacer only has to exist
 
 
 @dataclass
@@ -108,6 +109,7 @@ def make_groq_client(tpm_budget: int = 0):
                 lambda: parent(model, messages, tools, **kwargs),
                 estimate_tokens(messages, tools),
                 pacer,
+                name="groq",
             )
 
     return GroqClient()
@@ -120,30 +122,44 @@ def make_model(settings: LlmSettings):
         # Without this, importing LiteLLM downloads a price list from GitHub.
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         from google.adk.models.lite_llm import LiteLlm  # needs the "groq" extra
-        from litellm import RetryPolicy
 
         return LiteLlm(
             model=f"groq/{settings.model}",
             api_key=settings.api_key,
-            num_retries=2,  # for network trouble
-            # Not for a refused request (HTTP 400): LiteLLM would silently send it twice
-            # more, outside the agent's cap on model calls. Not for rate limits (429): it
-            # retries at once, so rate_limit.py waits and retries instead.
-            retry_policy=RetryPolicy(BadRequestErrorRetries=0, RateLimitErrorRetries=0),
+            # No retries inside LiteLLM: it sleeps where we cannot see it, and would send a
+            # refused request (HTTP 400) again outside the agent's cap on model calls.
+            # rate_limit.py retries instead, and counts the waiting as waiting.
+            num_retries=0,
             llm_client=make_groq_client(settings.tpm_budget),
         )
 
     from google.adk.models.google_llm import Gemini
     from google.genai import types
 
+    class GeminiWithOurRetries(Gemini):
+        """Gemini whose failed requests are retried by rate_limit.send, not by the library."""
+
+        async def generate_content_async(self, llm_request, stream=False):
+            parent = super().generate_content_async
+
+            async def request():
+                # A fresh copy each time: the library edits the request it is given.
+                copy = llm_request.model_copy(deep=True)
+                return [response async for response in parent(copy, stream)]
+
+            for response in await send(request, 0, no_pacing, name=settings.provider):
+                yield response
+
     if settings.provider == "vertex":
         client = {"enterprise": True, "project": settings.project, "location": settings.location}
     else:
         client = {"enterprise": False, "api_key": settings.api_key}
-    return Gemini(
+    return GeminiWithOurRetries(
         model=settings.model,
         client_kwargs=client,
-        retry_options=types.HttpRetryOptions(attempts=3),
+        # One attempt only: the library's own retries sleep out of our sight (50-85 s a call
+        # on the live run), and that time was counted as working time.
+        retry_options=types.HttpRetryOptions(attempts=1),
     )
 
 

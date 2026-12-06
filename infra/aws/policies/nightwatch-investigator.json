@@ -27,6 +27,27 @@
         "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:transactions",
         "arn:aws:lambda:ap-southeast-2:ACCOUNT_ID:function:supportloop"
       ]
+    },
+    {
+      "Sid": "WriteItsOwnLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:ap-southeast-2:ACCOUNT_ID:log-group:/aws/lambda/nightwatch:*"
+    },
+    {
+      "Sid": "ReadOnlyItsOwnParameters",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:ap-southeast-2:ACCOUNT_ID:parameter/nightwatch/*"
+    },
+    {
+      "Sid": "SendReportsAndNothingElse",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:ap-southeast-2:ACCOUNT_ID:nightwatch-reports"
     }
   ]
 }

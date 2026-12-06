@@ -75,7 +75,13 @@ tokens a day. The first full run failed on the per-minute limit.
 - All waiting is recorded apart from "time to report" and does not use up the time limit.
 - `--pause-between 60` waits between scenarios. `--rerun-failed <folder>` runs only what was
   not scored, with the same provider and model, into a new folder.
-- Only Groq is handled this way.
+- Rate-limit retries cover every provider, not only Groq (our own retries, since commit
+  `6a65958`).
+
+## Gemini free tier limits
+As shown in Google AI Studio on 2026-12-06: `gemini-3.8-flash` allows 5 requests a minute and
+20 a day, which is too low for eval runs. The evals used `gemini-3.5-flash-lite` (15 requests a
+minute, 500 a day) instead. Results must be labelled with that model.
 
 ## Checked on 2026-12-03
 - `gemini-3.8-flash`: listed as stable, Vertex retirement "September 2, 2027 or later". Read
@@ -87,6 +93,7 @@ tokens a day. The first full run failed on the per-minute limit.
 
 ## Not verified
 - Vertex AI prices (the page could not be read). Costs use Gemini API prices.
-- The providers other than Groq have not been called at all. Groq has finished real runs:
-  [first full run](results/2026-12-04-groq-local.md).
+- `vertex` has not been called at all. Groq and `gemini_api` (`gemini-3.5-flash-lite`) have
+  finished real runs: [Groq](results/2026-12-04-groq-local.md),
+  [Gemini](results/2026-12-06-gemini-single-local.md).
 - That `roles/aiplatform.user` is the role ID behind "Agent Platform User".

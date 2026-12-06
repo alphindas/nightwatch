@@ -27,17 +27,21 @@ def short(value):
 
 
 class Toolbox:
-    """The tools for one investigation, and what they have shown so far."""
+    """The tools for one agent, and what they have shown so far."""
 
-    def __init__(self, telemetry: Telemetry, alert: Alert, max_tool_calls: int) -> None:
+    def __init__(
+        self, telemetry: Telemetry, alert: Alert, max_tool_calls: int, shared=None
+    ) -> None:
+        """shared: another agent's Toolbox, so that both give out ids from one space."""
         self.telemetry = telemetry
         self.alert = alert
         self.max_tool_calls = max_tool_calls
         self.tool_calls = 0
         self.rejected_reports = 0
         self.report: Report | None = None
-        self.evidence: dict[str, str] = {}
-        self._ids: dict[str, str] = {}
+        self.evidence: dict[str, str] = shared.evidence if shared else {}
+        self._ids: dict[str, str] = shared._ids if shared else {}
+        self.shown: dict[str, None] = {}  # the ids this agent was given, in order
 
     def tools(self) -> list:
         return [self.get_logs, self.get_metric, self.get_deploys, self.submit_report]
@@ -49,6 +53,7 @@ class Toolbox:
             number = sum(1 for known in self._ids.values() if known.startswith(prefix)) + 1
             self._ids[key] = f"{prefix}{number}"
             self.evidence[self._ids[key]] = description
+        self.shown[self._ids[key]] = None
         return self._ids[key]
 
     def _window(self, minutes_back: int):

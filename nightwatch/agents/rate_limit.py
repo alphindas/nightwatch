@@ -1,27 +1,41 @@
-"""Living inside a provider's rate limit (Groq's free plan: 8,000 tokens a minute).
+"""Retries and rate limits, for every provider (Groq's free plan: 8,000 tokens a minute).
 
-Two things, both done below the agent, so a wait is never counted as a model call:
+The provider libraries' own retries are switched off (see llm.py): they sleep out of our sight,
+so their time was counted as working time. The retries are done here instead, below the agent,
+so a wait is never counted as a model call:
   waiting    on HTTP 429, wait as long as the provider says, then send the same request again.
              The total per investigation is capped; past the cap it ends as "rate_limited".
+             On a 5xx or a dropped connection, wait 2, 4, then 8 seconds and try again; after
+             that the error goes up as it is.
   pacing     with NIGHTWATCH_TPM_BUDGET set, wait before a request that would take the last
              60 seconds over that many tokens.
-Time spent in either is recorded apart from the time the investigation took.
+Time spent in either is recorded apart from the time the investigation took, and the time
+limit does not run while we wait. Every failed attempt is logged, with secrets hidden.
 """
 
 import asyncio
 import json
+import logging
 import re
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from nightwatch.common.masking import mask_text
+
+log = logging.getLogger("nightwatch")
+
 MARGIN = 1.0  # seconds added to the provider's own figure
 DEFAULT_WAIT = 10.0  # if a 429 names no time
+BACKOFF_START = 2.0  # first wait after a 5xx or a dropped connection; doubles each time
+BACKOFF_RETRIES = 3  # tries after the first one, for errors that are not a 429
+TRANSIENT = {408, 500, 502, 503, 504}  # HTTP statuses worth another try (429 is handled apart)
+LOGGED_ERROR_CHARS = 500
 WINDOW = 60.0
 REPLY_ALLOWANCE = 500  # tokens guessed for the answer when estimating a request
 
-TRY_AGAIN = re.compile(r"try again in ((?:[\d.]+(?:ms|h|m|s))+)")
+TRY_AGAIN = re.compile(r"(?:try again|retry) in ((?:[\d.]+(?:ms|h|m|s))+)")
 SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
 
 
@@ -33,7 +47,7 @@ class RateLimited(Exception):
 class Waits:
     """The waiting done for one investigation."""
 
-    cap: float  # most seconds to spend waiting after 429s
+    cap: float  # most seconds to spend waiting after errors
     on_wait: Callable[[float], None] = lambda seconds: None  # moves the time limit back
     after_refusals: float = 0.0
     pacing: float = 0.0
@@ -115,24 +129,65 @@ def estimate_tokens(messages: list, tools: list | None) -> int:
     return len(json.dumps([messages, tools], default=str)) // 4 + REPLY_ALLOWANCE
 
 
-async def send(request, tokens: int, pacer: Pacer, sleep=asyncio.sleep):
-    """Run request() inside the budget, waiting and trying again on a 429."""
-    from litellm import RateLimitError
+def status_of(error: Exception) -> int | None:
+    """The HTTP status of a provider error: LiteLLM calls it status_code, Google's library code."""
+    for name in ("status_code", "code"):
+        value = getattr(error, name, None)
+        if isinstance(value, int):
+            return value
+    return None
 
+
+def is_dropped_connection(error: Exception) -> bool:
+    """The network failed before any answer came: worth another try."""
+    if isinstance(error, ConnectionError):
+        return True
+    try:
+        import httpx
+    except ImportError:
+        return False
+    return isinstance(error, httpx.TransportError)
+
+
+def describe(error: Exception) -> str:
+    """What the provider said, for the log: status and message, secrets hidden."""
+    status = status_of(error)
+    where = f"HTTP {status}" if status else "no HTTP status"
+    text = mask_text(f"{type(error).__name__}: {error}")
+    return f"{where}: {text[:LOGGED_ERROR_CHARS]}"
+
+
+async def send(request, tokens: int, pacer: Pacer, sleep=asyncio.sleep, name: str = "model"):
+    """Run request() inside the budget. On a 429, or on a 5xx or dropped connection, wait and
+    try again; the waiting is counted as waiting. Any other error goes up as it is."""
+    attempt = 0
+    failures = 0  # errors that were not a 429
     while True:
         await pacer.before(tokens)
+        attempt += 1
         try:
             response = await request()
-        except RateLimitError as error:
-            wait = wait_asked_for(error) + MARGIN
+        except Exception as error:
+            log.warning("%s call failed (attempt %d): %s", name, attempt, describe(error))
+            status = status_of(error)
             waits = current_waits.get()
             if waits is None:  # used outside an investigation: nothing to count against
                 raise
-            if waits.after_refusals + wait > waits.cap:
-                raise RateLimited(
-                    f"asked to wait {wait:.0f} s after waiting {waits.after_refusals:.0f} s; "
-                    f"the cap is {waits.cap:.0f} s"
-                ) from error
+            if status == 429:
+                wait = wait_asked_for(error) + MARGIN
+                if waits.after_refusals + wait > waits.cap:
+                    raise RateLimited(
+                        f"asked to wait {wait:.0f} s after waiting {waits.after_refusals:.0f} s; "
+                        f"the cap is {waits.cap:.0f} s"
+                    ) from error
+            elif status in TRANSIENT or is_dropped_connection(error):
+                failures += 1
+                wait = BACKOFF_START * 2 ** (failures - 1)
+                if failures > BACKOFF_RETRIES or waits.after_refusals + wait > waits.cap:
+                    raise
+            else:
+                raise
+            log.warning("%s: trying again in %.1f s (counted as waiting)", name, wait)
             waits.after_refusals += wait
             waits.on_wait(wait)
             await sleep(wait)

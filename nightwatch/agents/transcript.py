@@ -32,12 +32,18 @@ class Transcript:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.open("x").close()  # never write over an earlier record
 
+    def recording(self) -> bool:
+        return self.path is not None
+
     def add(self, kind: str, **data) -> None:
-        if not self.path:
+        if not self.recording():
             return
         if isinstance(data.get("error"), str):  # a provider may quote what it was sent
             data["error"] = mask_text(data["error"])
         entry = {"kind": kind, "at": datetime.now(UTC).isoformat(), **data}
+        self._write(entry)
+
+    def _write(self, entry: dict) -> None:
         with self.path.open("a") as file:
             file.write(json.dumps(entry, default=str) + "\n")
 
@@ -50,6 +56,8 @@ class Transcript:
                 for part in event.content.parts or []
             ]
         data = {"parts": parts}
+        if event.author:  # which agent
+            data["agent"] = event.author
         # ADK's own name for why the reply ended, e.g. STOP or MAX_TOKENS.
         if event.finish_reason:
             data["finish_reason"] = getattr(event.finish_reason, "name", str(event.finish_reason))

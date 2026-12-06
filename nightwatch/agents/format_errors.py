@@ -90,7 +90,10 @@ class FormatErrors:
         call_id = f"refused-{self.retries}"
         self._waiting[call_id] = refused
         # The model's own arguments are not available, so the stand-in has none.
-        name = tool if tool in llm_request.tools_dict else "submit_report"
+        known = llm_request.tools_dict
+        name = tool if tool in known else "submit_report"
+        if name not in known:  # an agent without the report tool
+            name = next(iter(known))
         call = types.FunctionCall(id=call_id, name=name, args={})
         return LlmResponse(
             content=types.Content(role="model", parts=[types.Part(function_call=call)])

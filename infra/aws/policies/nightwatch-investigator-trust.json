@@ -8,6 +8,14 @@
         "AWS": "arn:aws:iam::ACCOUNT_ID:role/managed/AccountFullAccessRole"
       },
       "Action": "sts:AssumeRole"
+    },
+    {
+      "Sid": "TheNightWatchFunctionRunsAsThisRole",
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "lambda.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole"
     }
   ]
 }
