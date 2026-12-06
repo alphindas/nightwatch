@@ -527,6 +527,10 @@ function then stops working until you push again). `nightwatch` is the same:
 `aws ecr delete-repository --repository-name nightwatch --force`.
 
 ## Not verified until you run it (steps 10 to 17)
+Since run by hand on 2026-12-05 and 2026-12-06: automatic investigations and one approved
+rollback worked live (README, "Deployed on AWS"). `scale_up` has not been run live, so the
+remediator policy is only shown to be enough for rollback.
+
 - The `nightwatch` image inside real Lambda (it builds and imports locally).
 - The shape of a real alarm message, including how `StateChangeTime` is written.
 - That the Lambda's role passes the "am I the investigator?" check.

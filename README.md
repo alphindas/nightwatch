@@ -4,7 +4,7 @@
 metrics and deploys, names the root cause with evidence, suggests a fix for a human to decide
 on, and writes the incident report. Code, not the model, then checks the report's claims.
 
-> The scored results are from **one agent in local mode**: a laptop with simulated services.
+> The scored results are from **local mode**: a laptop with simulated services.
 > NightWatch has also investigated [live on AWS Lambda](#deployed-on-aws), five times (see
 > the measured results there), and one approved rollback has been run live once. The
 > several-agent mode has been run locally once with one model
@@ -14,7 +14,7 @@ on, and writes the incident report. Code, not the model, then checks the report'
 
 ## What it does
 - On AWS, a CloudWatch alarm starts an investigation and the report arrives by email
-  (run live four times; see [Deployed on AWS](#deployed-on-aws)).
+  (run live four times; the email failed on the first, see [Deployed on AWS](#deployed-on-aws)).
 - One agent, or three specialists (logs, metrics, "what changed?") and a report writer, with
   read-only tools and hard limits on calls, tokens and time.
 - Ten repeatable failures, each with its true cause written down first. Some are AI-specific:
@@ -101,7 +101,8 @@ More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README
 | `docs/` | Build plan, eval and guardrail design, results |
 
 ## Results
-Local mode, 10 scenarios, one agent. Results from different models are in separate tables.
+Local mode, 10 scenarios, one agent unless the table says multi. Results from different models
+are in separate tables.
 
 ### Model: `openai/gpt-oss-120b` on Groq
 Details: [4 December](docs/results/2026-12-04-groq-local.md)
@@ -193,6 +194,10 @@ The same two scenarios were missed by both (`tx-slow-database`, `sl-dependency-d
 used about 35% more input tokens and had one made-up claim that the checker caught
 (`sl-dependency-down`). **Multi-agent showed no gain here.** One run each is not a rate.
 
+The specialists often used their full call budget (changes 2 of 2 in every scenario, metrics
+3 of 3 in 6 of 9 in the first run), so this comparison may understate multi-agent. Not
+re-measured with larger budgets.
+
 ## Known limitations
 
 ### Lab
@@ -244,6 +249,8 @@ used about 35% more input tokens and had one made-up claim that the checker caug
   flapping alarm calls the model each time. A failed investigation is not retried.
 - `rollback` goes to the version published just before the live one, which is not always the
   last healthy one. The command lists what will change before asking.
+- `--expect-revision` is optional: without it a rollback still asks for `yes` and checks that
+  live has not moved, but not that the target is the revision the report named.
 - The check after a fix is `/health`, which only shows that the app answers.
 - IAM cannot limit which settings the remediator role may change; only the code does.
 - GCP backend (written, not deployed): tested against fakes only; Cloud Run's own request

@@ -1,6 +1,7 @@
 # Demo video: 2 minutes
 
-**Not yet recorded or run live.** Do steps 10 to 17 of [the deploy guide](aws.md) first, and
+**Not yet recorded.** The same loop (bad deploy, alarm, report, approved rollback) was run live
+once on 2026-12-06; see the README's "Deployed on AWS" table. Do steps 10 to 17 of [the deploy guide](aws.md) first, and
 one full rehearsal. Cost per take: about 60 requests, one published version and one real model
 investigation.
 
