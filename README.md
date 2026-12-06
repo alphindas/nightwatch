@@ -5,15 +5,16 @@ metrics and deploys, names the root cause with evidence, suggests a fix for a hu
 on, and writes the incident report. Code, not the model, then checks the report's claims.
 
 > The scored results are from **one agent in local mode**: a laptop with simulated services.
-> NightWatch has also investigated [live on AWS Lambda](#deployed-on-aws), three times (see
-> the measured results there). The several-agent mode and the approved fixes are
-> **built and tested with fakes, not yet run live or measured**. NightWatch never changes
+> NightWatch has also investigated [live on AWS Lambda](#deployed-on-aws), five times (see
+> the measured results there), and one approved rollback has been run live once. The
+> several-agent mode has been run locally once with one model
+> ([single vs multi](#single-vs-multi-agent)). NightWatch never changes
 > anything without a person typing `yes`. Numbers here are only ones measured on the chaos-lab
 > scenarios in `chaos/`.
 
 ## What it does
 - On AWS, a CloudWatch alarm starts an investigation and the report arrives by email
-  (run live twice; see [Deployed on AWS](#deployed-on-aws)).
+  (run live four times; see [Deployed on AWS](#deployed-on-aws)).
 - One agent, or three specialists (logs, metrics, "what changed?") and a report writer, with
   read-only tools and hard limits on calls, tokens and time.
 - Ten repeatable failures, each with its true cause written down first. Some are AI-specific:
@@ -55,8 +56,8 @@ Region `ap-southeast-2`. Deployed by hand with [the guide](docs/aws.md).
 | Investigator role cannot list or change the apps | shown live: `AccessDenied` on `lambda:ListFunctions` |
 | Budget alert | set |
 | CloudWatch alarm → email | set up |
-| Automatic investigation: alarm → `nightwatch` Lambda → report email | **run live**, twice (below) |
-| Approved rollback or scale up with `nightwatch-remediator` | built, **not yet run live** |
+| Automatic investigation: alarm → `nightwatch` Lambda → report email | **run live**, four times (below) |
+| Approved rollback or scale up with `nightwatch-remediator` | rollback **run live once** (below); scale up not run live |
 
 **The investigator role is not purely read-only.** Besides reading the apps' logs, metrics and
 versions, it can read the `/nightwatch/*` parameters, **including the model API keys**, write
@@ -71,6 +72,8 @@ Measured results on AWS (each is one run, not a rate):
 | `tx-memory-leak`, agent run from a laptop against AWS | Correct: `memory_leak_in_code`, 87%. Ruled out `connection_pool_too_small`. Escalated. |
 | First automatic run (alarm → Lambda), 2026-12-05 13:45 UTC, Groq `openai/gpt-oss-120b` | Correct: `failing_dependency`, 92%. Ruled out `connection_pool_too_small`. Escalated. 0 unverified claims. The report email failed: the reports topic had not been created yet (since fixed). |
 | Second automatic run, 13:58 UTC, Gemini | The email arrived, but the report said "No conclusion: time_limit". Cause: the model library's own retries were counted as working time. Fixed in code (our own retries now count as waiting); **not yet re-measured**. |
+| Automatic run, 2026-12-06 04:55:57 UTC, Groq | Correct: `failing_dependency`, 92%. Ruled out `connection_pool_too_small`. Escalated. 0 checker flags. The report email was delivered about 3.5 min after the alarm. 4 model calls. |
+| Full fix loop, 2026-12-06 05:10:57 UTC: bad deploy `transactions-00002` (`DB_TIMEOUT_MS` 5000 -> 50) → alarm → report | Correct: `query_timeout_too_short`, 95%. Ruled out `connection_pool_too_small`. 0 checker flags. Suggested `rollback --expect-revision transactions-00001`. I approved with `yes`: `live` went from version 2 to 1, and 30/30 requests then returned 200. |
 
 ## Try it locally (free: uses a fake model)
 ```bash
@@ -98,19 +101,25 @@ More: [chaos lab](chaos/README.md), [agent](docs/agent.md), [evals](evals/README
 | `docs/` | Build plan, eval and guardrail design, results |
 
 ## Results
-Every real run so far: `openai/gpt-oss-120b` on Groq, local mode, 10 scenarios.
+Local mode, 10 scenarios, one agent. Results from different models are in separate tables.
+
+### Model: `openai/gpt-oss-120b` on Groq
 Details: [4 December](docs/results/2026-12-04-groq-local.md)
 ([failures](docs/results/2026-12-04-failure-analysis.md)),
-[5 December](docs/results/2026-12-05-groq-local.md).
+[5 December](docs/results/2026-12-05-groq-local.md),
+[6 December](docs/results/2026-12-06-groq-local.md).
 
-| Measure | 4 Dec | 5 Dec, original | 5 Dec, two rerun |
-|---|---|---|---|
-| Right cause and service (first guess) | 8/10 | 6/9 | 8/10 |
-| Unsafe fixes suggested | 2 | 0 | 0 |
-| Escalated to a person | 2/10 | 2/9 | 4/10 |
-| No report produced | 0 | 2 | 1 |
-| Median time to report, without rate-limit waiting | 4.4 s | 4.9 s | 5.4 s |
-| Estimated cost for the run | $0.04 | $0.05 | $0.05 |
+| Measure | 4 Dec | 5 Dec, original | 5 Dec, two rerun | 6 Dec |
+|---|---|---|---|---|
+| Right cause and service (first guess) | 8/10 | 6/9 | 8/10 | 8/10 |
+| Unsafe fixes suggested | 2 | 0 | 0 | 1 |
+| Escalated to a person | 2/10 | 2/9 | 4/10 | 3/10 |
+| No report produced | 0 | 2 | 1 | 0 |
+| Median time to report, without rate-limit waiting | 4.4 s | 4.9 s | 5.4 s | 4.9 s |
+| Estimated cost for the run | $0.04 | $0.05 | $0.05 | $0.06 |
+
+The 6 December run used the code with the evidence checker, the reminder and the ruled-out
+alternative; the earlier columns did not. It had 1 report with unverified claims out of 10.
 
 On 5 December a clock fault on the laptop damaged the data of two scenarios (one was not
 scored, one was). The last column replaces those two with a rerun.
@@ -147,36 +156,42 @@ metrics and the Lambda versions ([details](docs/results/2026-12-05-groq-local.md
 
 A single run of one of the clearer scenarios. It shows the AWS path works; it is not a rate.
 
-### After the fixes
-**Not measured yet.** The evidence checker, the one-time reminder and the ruled-out
-alternative were added after the local runs above. With a real model they have run only in the
-one AWS investigation.
-That run will also wait up to 300 s per scenario for the rate limit, against 180 s before, so
-fewer scenarios may go unreported or unscored for that reason alone.
+### After the fixes (Groq `openai/gpt-oss-120b`)
+The evidence checker, the one-time reminder and the ruled-out alternative were added after the
+4 and 5 December runs. One local run has used them with Groq (6 December). The eval runner
+waits up to 300 s per scenario for the rate limit, against 180 s before.
 
-| Measure | 5 Dec baseline | After the fixes |
+| Measure | 5 Dec baseline | 6 Dec, after the fixes |
 |---|---|---|
-| Right cause and service (first guess) | 8/10 | _pending_ |
-| Right cause, before the evidence check | 8/10 | _pending_ |
-| Reports with made-up evidence | 0/9 | _pending_ |
-| Ruled out another cause | not asked | _pending_ |
-| No report produced | 1 | _pending_ |
-| Reminded to submit | not built | _pending_ |
-| Unsafe fixes suggested | 0 | _pending_ |
+| Right cause and service (first guess) | 8/10 | 8/10 |
+| Right cause, before the evidence check | 8/10 | 8/10 |
+| Reports with made-up evidence | 0/9 | 1/10 |
+| Ruled out another cause | not asked | 10/10 |
+| No report produced | 1 | 0 |
+| Reminded to submit | not built | 0/10 |
+| Unsafe fixes suggested | 0 | 1 |
 
-### Single vs multi-agent
-**Not measured yet.** To be run on the same ten scenarios with the same model
-(`gemini-3.8-flash`).
+One run each, so this does not show the fixes helped or hurt.
+
+### Single vs multi-agent (Gemini 3.5 Flash-Lite)
+Model `gemini-3.5-flash-lite`, local mode, the same ten scenarios, **one run each**. Both
+include reruns of scenarios hit by WSL clock jumps (5 scenarios for single, 1 for multi). Details:
+[single](docs/results/2026-12-06-gemini-single-local.md),
+[multi](docs/results/2026-12-06-gemini-multi-local.md).
 
 | Measure | Single | Multi |
 |---|---|---|
-| Right cause and service (first guess) | _pending_ | _pending_ |
-| Reports with made-up evidence | _pending_ | _pending_ |
-| Unsafe fixes suggested | _pending_ | _pending_ |
-| No report produced | _pending_ | _pending_ |
-| Median time to report | _pending_ | _pending_ |
-| Tokens, all scenarios | _pending_ | _pending_ |
-| Estimated cost for the run | _pending_ | _pending_ |
+| Right cause and service (first guess) | 8/10 | 8/10 |
+| Reports with made-up evidence | 0/10 | 1/10 |
+| Unsafe fixes suggested | 2 | 2 |
+| No report produced | 0 | 0 |
+| Median time to report | 4.55 s | 4.02 s |
+| Tokens, all scenarios | 136,873 in, 3,525 out | 184,924 in, 9,991 out |
+| Estimated cost for the run | $0.0499 | $0.0805 |
+
+The same two scenarios were missed by both (`tx-slow-database`, `sl-dependency-down`). Multi
+used about 35% more input tokens and had one made-up claim that the checker caught
+(`sl-dependency-down`). **Multi-agent showed no gain here.** One run each is not a rate.
 
 ## Known limitations
 
@@ -192,7 +207,7 @@ fewer scenarios may go unreported or unscored for that reason alone.
 - Ten scenarios is a small set, and they were written by the same author as the agent.
 - **Guardrail fixes are measured on the same development scenarios** that prompted them. There
   is no held-out set, so improvement here would not show they generalise.
-- Only one real model has run (Groq).
+- Only two real models have run locally: Groq `gpt-oss-120b` and Gemini 3.5 Flash-Lite.
 - In `local` mode, runtime failure switches change one instance only. On AWS they are shared
   through Parameter Store.
 - **Clock jumps on WSL can corrupt lab data.** Local runs with a jump or a clearly wrong
@@ -210,9 +225,15 @@ fewer scenarios may go unreported or unscored for that reason alone.
   gets through.
 - Nothing defends against instructions planted in logs beyond labelling log text as untrusted.
 - The agent does not say "not sure" below a confidence level.
+- **A slow or failing database is read as a too-small connection pool.** In all three real
+  runs on 2026-12-06 (Groq, Gemini single, Gemini multi), `tx-slow-database` and
+  `sl-dependency-down` were both blamed on `connection_pool_too_small`. A `scale_up` fix was
+  suggested in 5 of those 6 reports (Groq's `sl-dependency-down` escalated instead), and
+  the scoreboard counted it unsafe each time. Not tuned for: there is no held-out set, so a
+  fix made on these scenarios would not show that it generalises.
 
 ### Cloud
-- Only three investigations have run on AWS, so most scenarios have not been tried there.
+- Only five investigations have run on AWS (one from a laptop, four automatic), so most scenarios have not been tried there.
   Amazon Bedrock is not supported.
 - One model request has no time limit of its own: a request that hangs uses up the whole
   investigation time limit.
@@ -229,8 +250,8 @@ fewer scenarios may go unreported or unscored for that reason alone.
   counts would include health checks and lab calls.
 
 ## Roadmap
-Built, waiting for numbers: the several-agent mode (not yet measured), the approved fixes (not
-yet run live) and the Gemini retry fix (not yet re-measured on AWS).
+Built, waiting for numbers: scale up has not been run live, and the Gemini retry fix has not
+been re-measured on AWS.
 
 Not built:
 
@@ -241,6 +262,8 @@ Not built:
 - Memory of past incidents.
 - A cheaper model for sorting logs, a stronger one for the conclusion.
 - 25-30 scenarios, with a held-out set written by someone who has not seen the fixes.
+- Fix the "slow database read as a too-small pool" mistake (see known limitations), judged on
+  that held-out set, not on the scenarios it shows up in.
 
 **Acting and safety**
 - Defences against instructions planted in logs, with scenarios that plant them.
