@@ -30,8 +30,8 @@ def slept(monkeypatch):
     async def no_sleep(seconds):
         waits.append(seconds)
 
-    async def send(request, tokens, pacer):
-        return await real_send(request, tokens, pacer, sleep=no_sleep)
+    async def send(request, tokens, pacer, name="model"):
+        return await real_send(request, tokens, pacer, sleep=no_sleep, name=name)
 
     monkeypatch.setattr("nightwatch.agents.llm.send", send)
     return waits

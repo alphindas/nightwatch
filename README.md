@@ -5,15 +5,15 @@ metrics and deploys, names the root cause with evidence, suggests a fix for a hu
 on, and writes the incident report. Code, not the model, then checks the report's claims.
 
 > The scored results are from **one agent in local mode**: a laptop with simulated services.
-> One scenario has also been investigated [live on AWS Lambda](#first-live-aws-run), once.
-> The automatic path (alarm to report), the several-agent mode and the approved fixes are
+> NightWatch has also investigated [live on AWS Lambda](#deployed-on-aws), three times (see
+> the measured results there). The several-agent mode and the approved fixes are
 > **built and tested with fakes, not yet run live or measured**. NightWatch never changes
 > anything without a person typing `yes`. Numbers here are only ones measured on the chaos-lab
 > scenarios in `chaos/`.
 
 ## What it does
 - On AWS, a CloudWatch alarm starts an investigation and the report arrives by email
-  (built, not yet run live).
+  (run live twice; see [Deployed on AWS](#deployed-on-aws)).
 - One agent, or three specialists (logs, metrics, "what changed?") and a report writer, with
   read-only tools and hard limits on calls, tokens and time.
 - Ten repeatable failures, each with its true cause written down first. Some are AI-specific:
@@ -52,15 +52,25 @@ Region `ap-southeast-2`. Deployed by hand with [the guide](docs/aws.md).
 |---|---|
 | `supportloop` (stand-in) and `transactions` on Lambda | deployed |
 | Private, signed calls from `supportloop` to `transactions` | worked live |
-| Investigator role is read-only | shown live: `AccessDenied` on `lambda:ListFunctions` |
+| Investigator role cannot list or change the apps | shown live: `AccessDenied` on `lambda:ListFunctions` |
 | Budget alert | set |
 | CloudWatch alarm → email | set up |
-| Automatic investigation: alarm → `nightwatch` Lambda → report email | built, **not yet run live** |
+| Automatic investigation: alarm → `nightwatch` Lambda → report email | **run live**, twice (below) |
 | Approved rollback or scale up with `nightwatch-remediator` | built, **not yet run live** |
 
-To run as the function, the investigator role also gets to write NightWatch's own logs, read
-`/nightwatch/*` parameters and publish reports. It still cannot change an app or read the
-apps' parameters. A 2-minute walk-through is in [the demo script](docs/demo-script.md).
+**The investigator role is not purely read-only.** Besides reading the apps' logs, metrics and
+versions, it can read the `/nightwatch/*` parameters, **including the model API keys**, write
+NightWatch's own logs, and publish to the `nightwatch-reports` topic. It still cannot change an
+app or read the apps' parameters. A 2-minute walk-through is in
+[the demo script](docs/demo-script.md).
+
+Measured results on AWS (each is one run, not a rate):
+
+| Run | Result |
+|---|---|
+| `tx-memory-leak`, agent run from a laptop against AWS | Correct: `memory_leak_in_code`, 87%. Ruled out `connection_pool_too_small`. Escalated. |
+| First automatic run (alarm → Lambda), 2026-12-05 13:45 UTC, Groq `openai/gpt-oss-120b` | Correct: `failing_dependency`, 92%. Ruled out `connection_pool_too_small`. Escalated. 0 unverified claims. The report email failed: the reports topic had not been created yet (since fixed). |
+| Second automatic run, 13:58 UTC, Gemini | The email arrived, but the report said "No conclusion: time_limit". Cause: the model library's own retries were counted as working time. Fixed in code (our own retries now count as waiting); **not yet re-measured**. |
 
 ## Try it locally (free: uses a fake model)
 ```bash
@@ -202,9 +212,10 @@ fewer scenarios may go unreported or unscored for that reason alone.
 - The agent does not say "not sure" below a confidence level.
 
 ### Cloud
-- On AWS only `tx-memory-leak` has been investigated, once, and only for `transactions`. The
-  other scenarios, including all that need a deploy or `supportloop`, have not run there.
+- Only three investigations have run on AWS, so most scenarios have not been tried there.
   Amazon Bedrock is not supported.
+- One model request has no time limit of its own: a request that hangs uses up the whole
+  investigation time limit.
 - On AWS, `tx-pool-too-small` is staged: every request makes 8 queries at once, because one
   Lambda copy serves one request at a time.
 - Only ERROR log lines raise an alarm. A fault that logs only warnings starts nothing.
@@ -218,8 +229,8 @@ fewer scenarios may go unreported or unscored for that reason alone.
   counts would include health checks and lab calls.
 
 ## Roadmap
-Built, waiting for numbers: the several-agent mode (not yet measured), the automatic
-investigation on Lambda and the approved fixes (not yet run live).
+Built, waiting for numbers: the several-agent mode (not yet measured), the approved fixes (not
+yet run live) and the Gemini retry fix (not yet re-measured on AWS).
 
 Not built:
 

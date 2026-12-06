@@ -168,7 +168,7 @@ class Clock:
 
 
 def is_rate_limit(error: Exception) -> bool:
-    """Gemini still refusing after the library's own retries."""
+    """A provider still refusing with 429 and no wait left (rate_limit.send ran out of cap)."""
     return isinstance(error, errors.APIError) and error.code == 429
 
 

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from nightwatch.agents import rate_limit
 from nightwatch.agents.llm import load_llm_settings, make_model
 from nightwatch.investigator import run_investigation
 from tests.scripted_llm import submit
@@ -30,18 +31,19 @@ def reply_to(body: dict) -> dict:
 
 @pytest.fixture
 def gemini(monkeypatch):
-    seen = {"paths": [], "status": 200}
+    seen = {"paths": [], "status": 200, "first": []}  # "first": statuses to give before "status"
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen["paths"].append(self.path)
-            if seen["status"] == 200:
+            status = seen["first"].pop(0) if seen["first"] else seen["status"]
+            if status == 200:
                 reply = reply_to(body)
             else:
-                reply = {"error": {"code": seen["status"], "message": "quota"}}
+                reply = {"error": {"code": status, "message": "quota"}}
             data = json.dumps(reply).encode()
-            self.send_response(seen["status"])
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -71,9 +73,44 @@ def test_gemini_api_runs_end_to_end(gemini, tmp_path, agent, calls):
     assert all("models/gemini-3.8-flash:generateContent" in path for path in gemini["paths"])
 
 
-def test_a_gemini_quota_refusal_counts_as_rate_limited(gemini, tmp_path):
+@pytest.fixture
+def slept(monkeypatch):
+    """Records our retry waits instead of sitting through them."""
+    waits = []
+
+    async def no_sleep(seconds):
+        waits.append(seconds)
+
+    async def send(request, tokens, pacer, name="model"):
+        return await rate_limit.send(request, tokens, pacer, sleep=no_sleep, name=name)
+
+    monkeypatch.setattr("nightwatch.agents.llm.send", send)
+    return waits
+
+
+def test_a_gemini_quota_refusal_counts_as_rate_limited(gemini, tmp_path, slept):
     gemini["status"] = 429
     telemetry = write_data(tmp_path, [log_line(30, "database query timed out")])
     model = make_model(load_llm_settings())
     result = asyncio.run(run_investigation(ALERT, telemetry, model))
     assert result.status == "rate_limited"
+
+
+def test_gemini_retries_are_ours_and_counted_as_waiting(gemini, tmp_path, slept):
+    gemini["first"] = [503]
+    telemetry = write_data(tmp_path, [log_line(30, "database query timed out")])
+    model = make_model(load_llm_settings())
+    result = asyncio.run(run_investigation(ALERT, telemetry, model))
+    assert (result.status, result.llm_calls) == ("ok", 1)
+    assert len(gemini["paths"]) == 2  # the 503, then the same request again
+    assert slept == [2.0] and result.wait_seconds == 2.0
+
+
+def test_the_google_library_does_not_retry_by_itself(gemini, tmp_path, slept):
+    gemini["status"] = 503
+    telemetry = write_data(tmp_path, [log_line(30, "database query timed out")])
+    model = make_model(load_llm_settings())
+    with pytest.raises(Exception, match="quota"):
+        asyncio.run(run_investigation(ALERT, telemetry, model))
+    # One try, and three of ours. If the library retried too, there would be more requests.
+    assert len(gemini["paths"]) == 4 and slept == [2.0, 4.0, 8.0]
