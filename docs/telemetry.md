@@ -29,7 +29,7 @@ Deploys do not use MCP because the Cloud Run MCP server has no tool that lists r
   separate local process, and boto3 can be tested offline.
 - It only starts as the read-only role: `export AWS_PROFILE=nightwatch-investigator`. It asks
   AWS who it is logged in as and refuses anything else. No setting skips this. It checks the
-  role's name; what the role may do is set by its policy. The role is not created yet.
+  role's name; what the role may do is set by its policy.
 - Cost: `GetMetricData` is not in the free tier ($0.01 per 1,000 metrics requested). One
   `get_metric` call asks for one metric (`error_rate` for two).
 
@@ -55,7 +55,13 @@ waits 2, 5, 10, 20, then 30 seconds before giving up. Each page of 500 entries i
 A throttled CloudWatch call is retried by boto3's "standard" mode, up to 8 attempts. A log
 query that needs more than 50 pages is refused rather than answered from part of the data.
 
-## Not yet verified (needs your AWS deploy)
+## Verified live on AWS
+From the investigations run on AWS on 2026-12-05 and 2026-12-06 (README, "Deployed on AWS"):
+- As the read-only role, the agent read real CloudWatch logs, CloudWatch metrics and Lambda
+  versions, and named the right cause each time it reached a conclusion
+  (`memory_leak_in_code`, `failing_dependency`, `query_timeout_too_short`).
+
+## Not yet verified on AWS
 - The `Resource` value `<function>:live` on function URL metrics, and that the metrics exist
   for exactly the dimensions `FunctionName` and `Resource`. The docs only show `$LATEST`.
 - That the `p95` statistic works on `UrlRequestLatency`.

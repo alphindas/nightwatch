@@ -1,7 +1,7 @@
 # Deploying on AWS, by hand
 
-You run every command. Claude only ever reads your account. **Steps 10 to 17 have not been run
-yet**, so expect a surprise or two; send me the exact error.
+Every command is run by hand. All steps, 0 to 17, were run on 2026-12-05 and 2026-12-06; the
+results are in the README's [Deployed on AWS](../README.md#deployed-on-aws) section.
 
 Each step says what it does, what it costs, the commands, and a check. Do them in order and
 stop if a check does not match.

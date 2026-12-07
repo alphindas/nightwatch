@@ -256,6 +256,11 @@ re-measured with larger budgets.
 - GCP backend (written, not deployed): tested against fakes only; Cloud Run's own request
   counts would include health checks and lab calls.
 
+## How it was built
+Code, tests and docs were written with Claude Code as a coding assistant. I designed the
+system, reviewed every change, ran every cloud deployment by hand, and ran and checked every
+measurement in this README.
+
 ## Roadmap
 Built, waiting for numbers: scale up has not been run live, and the Gemini retry fix has not
 been re-measured on AWS.
