@@ -62,8 +62,8 @@ Region `ap-southeast-2`. Deployed by hand with [the guide](docs/aws.md).
 **The investigator role is not purely read-only.** Besides reading the apps' logs, metrics and
 versions, it can read the `/nightwatch/*` parameters, **including the model API keys**, write
 NightWatch's own logs, and publish to the `nightwatch-reports` topic. It still cannot change an
-app or read the apps' parameters. A 2-minute walk-through is in
-[the demo script](docs/demo-script.md).
+app or read the apps' parameters. To try it in about 2 minutes, follow
+[a live demo walk-through](docs/demo-script.md).
 
 Measured results on AWS (each is one run, not a rate):
 
